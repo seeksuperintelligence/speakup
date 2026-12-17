@@ -11,10 +11,10 @@ mod words;
 
 use crate::{
     assets::{Icon, icon},
-    pages::{fade, page, setting},
+    pages::{FADE, fades, heading, scroller, setting, titled},
     state::{self},
-    theme::{ActiveTheme, CONTENT_TOP, ROW, u},
-    widgets::{Choice, Popup, Scrollbar, Segments, Toggle},
+    theme::{ActiveTheme, ROW, u},
+    widgets::{self, Choice, Popup, Scrollbar, Segments, Toggle},
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, IntoElement, Pixels, Render, ScrollHandle, SharedString, Subscription,
@@ -86,7 +86,6 @@ impl SettingsPage {
         div()
             .flex()
             .flex_col()
-            .pt(u(GROUP_GAP))
             .child(self.mics.clone())
             .child(self.words.clone())
             .child(setting("Keep history", keep::menu(cx)))
@@ -125,8 +124,8 @@ fn reveal(scroll: ScrollHandle) -> impl IntoElement {
     canvas(
         move |bounds: Bounds<Pixels>, window, _| {
             let view = scroll.bounds();
-            // The row above stays clear of the strip with the tabs.
-            let room = bounds.top() - view.top() - u(CONTENT_TOP + ROW).to_pixels(window.rem_size());
+            // The row above stays clear of the title line.
+            let room = bounds.top() - view.top() - u(FADE + ROW).to_pixels(window.rem_size());
             let shift = (bounds.bottom() - view.bottom()).min(room);
             if shift > px(0.) {
                 let offset = scroll.offset();
@@ -168,15 +167,23 @@ fn language(cx: &App) -> Option<AnyElement> {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .relative()
-            .group("scroll")
-            .size_full()
-            .child(
-                page("settings", div().flex().flex_col().child(self.talking(window, cx)).child(self.around(cx)))
-                    .track_scroll(&self.scroll),
-            )
-            .child(fade(cx))
-            .child(Scrollbar::new("settings-scrollbar", &self.scroll))
+        let content = div()
+            .flex()
+            .flex_col()
+            .child(heading("Dictation", cx).pb(u(8.)))
+            .child(widgets::surface(cx).child(self.talking(window, cx)))
+            .child(heading("More", cx).pt(u(GROUP_GAP)).pb(u(8.)))
+            .child(widgets::surface(cx).child(self.around(cx)));
+        titled(
+            "Settings",
+            None,
+            div()
+                .group("scroll")
+                .size_full()
+                .child(scroller("settings", content).track_scroll(&self.scroll))
+                .children(fades(cx))
+                .child(Scrollbar::new("settings-scrollbar", &self.scroll)),
+            cx,
+        )
     }
 }

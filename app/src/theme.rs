@@ -1,20 +1,34 @@
 //! Colours and sizes, kept in a GPUI global so every view can read them with `cx.theme()`.
 //!
-//! One typeface everywhere, SF Pro, in two sizes: 15/20 for everything, 13/18 for group headings and the footer.
+//! One typeface everywhere, SF Pro: 15/20 for everything, 13/18 for group labels, 20/26 for page titles.
+//! The window is a sidebar on `window_bg` and one panel; the content sits in boxes (`widgets::surface`).
 
 use gpui::{App, FontWeight, Global, Hsla, Rems, WindowAppearance, rems, rgb, rgba};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub dark: bool,
-    /// Behind the page.
+    /// The window itself, behind the sidebar and around the panel.
+    pub window_bg: Hsla,
+    /// Behind the page: the main panel.
     pub bg: Hsla,
+    /// The panel's 1 px edge.
+    pub panel_border: Hsla,
+    /// A box (`widgets::surface`), its 1 px edge and the highlight along its top.
+    pub surface: Hsla,
+    pub surface_border: Hsla,
+    pub highlight: Hsla,
+    /// The chosen item of the sidebar, and its edge.
+    pub nav: Hsla,
+    pub nav_border: Hsla,
+    /// The icon square in the sidebar's bottom box.
+    pub well: Hsla,
     /// Popups and tooltips.
     pub raised: Hsla,
     pub text: Hsla,
     /// Values next to a label, tabs that are not chosen.
     pub text_2: Hsla,
-    /// Second lines of a row, the footer.
+    /// Second lines of a row.
     pub text_quiet: Hsla,
     /// Headings of groups, times.
     pub text_3: Hsla,
@@ -50,43 +64,59 @@ impl Theme {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: rgb(0x161617).into(),
+            window_bg: rgb(0x111113).into(),
+            bg: rgb(0x161618).into(),
+            panel_border: rgba(0xffffff12).into(),
+            surface: rgb(0x1b1b1e).into(),
+            surface_border: rgba(0xffffff14).into(),
+            highlight: rgba(0xffffff0a).into(),
+            nav: rgb(0x232327).into(),
+            nav_border: rgba(0xffffff12).into(),
+            well: rgba(0xffffff0f).into(),
             raised: rgb(0x2c2c2e).into(),
             text: rgb(0xf5f5f7).into(),
-            text_2: rgba(0xffffffa6).into(),
-            text_quiet: rgba(0xffffff8c).into(),
-            text_3: rgba(0xffffff73).into(),
-            line: rgba(0xffffff24).into(),
-            fill: rgba(0xffffff18).into(),
-            fill_hover: rgba(0xffffff24).into(),
-            fill_active: rgba(0xffffff30).into(),
+            text_2: rgba(0xffffffa3).into(),
+            text_quiet: rgba(0xffffff99).into(),
+            text_3: rgba(0xffffff80).into(),
+            line: rgba(0xffffff0f).into(),
+            fill: rgb(0x2b2b30).into(),
+            fill_hover: rgb(0x333339).into(),
+            fill_active: rgb(0x242428).into(),
             fill_2: rgba(0xffffff0f).into(),
             selected: rgba(0xffffff17).into(),
-            thumb: rgb(0x48484b).into(),
+            thumb: rgb(0x36363c).into(),
             track: rgba(0xffffff2b).into(),
-            accent: rgb(0x7aaaff).into(),
-            accent_fill: rgb(0x3d72e6).into(),
-            accent_text: rgb(0x7aaaff).into(),
+            accent: rgb(0x5b8ef5).into(),
+            accent_fill: rgb(0x3b74ec).into(),
+            accent_text: rgb(0x8db4ff).into(),
             on_accent: rgb(0xffffff).into(),
             red: rgb(0xff5f57).into(),
             rest: rgb(0x858a91).into(),
-            shadow: rgba(0x00000066).into(),
+            shadow: rgba(0x00000055).into(),
         }
     }
 
     pub fn light() -> Self {
         Self {
             dark: false,
-            bg: rgb(0xffffff).into(),
+            window_bg: rgb(0xececef).into(),
+            bg: rgb(0xf7f7f8).into(),
+            panel_border: rgba(0x00000012).into(),
+            surface: rgb(0xffffff).into(),
+            surface_border: rgba(0x00000014).into(),
+            highlight: rgba(0xffffff00).into(),
+            nav: rgb(0xffffff).into(),
+            nav_border: rgba(0x00000014).into(),
+            well: rgba(0x0000000d).into(),
             raised: rgb(0xffffff).into(),
             text: rgb(0x1d1d1f).into(),
             text_2: rgba(0x000000a6).into(),
-            text_quiet: rgba(0x0000008c).into(),
-            text_3: rgba(0x00000073).into(),
-            line: rgba(0x0f111526).into(),
-            fill: rgba(0x0f111512).into(),
-            fill_hover: rgba(0x0f11151c).into(),
-            fill_active: rgba(0x0f111528).into(),
+            text_quiet: rgba(0x0000009c).into(),
+            text_3: rgba(0x00000094).into(),
+            line: rgba(0x0000000f).into(),
+            fill: rgb(0xffffff).into(),
+            fill_hover: rgb(0xf4f4f6).into(),
+            fill_active: rgb(0xe8e8eb).into(),
             fill_2: rgba(0x0f11150d).into(),
             selected: rgba(0x0f111516).into(),
             thumb: rgb(0xffffff).into(),
@@ -137,21 +167,30 @@ pub const MEDIUM: FontWeight = FontWeight(530.);
 pub const FONT: &str = ".SystemUIFont";
 
 /// The size of the window at scale 1, and the smallest it may get.
-pub const WINDOW: (f32, f32) = (720., 560.);
-pub const WINDOW_MIN: (f32, f32) = (640., 480.);
-/// The strip at the top with the traffic lights and the tabs.
+pub const WINDOW: (f32, f32) = (900., 640.);
+pub const WINDOW_MIN: (f32, f32) = (760., 540.);
+/// The sidebar: its width, the room at its sides, and where its first item starts. The traffic lights
+/// sit in the middle of the first `TOP`.
+pub const SIDEBAR: f32 = 208.;
+pub const SIDEBAR_SIDE: f32 = 12.;
+pub const NAV_TOP: f32 = 56.;
 pub const TOP: f32 = 52.;
-/// Where the content of a page starts, from the top of the window.
-pub const CONTENT_TOP: f32 = 76.;
-/// Every page is one column this wide at most, centred in the window.
-pub const COLUMN: f32 = 544.;
-/// The least room left and right of the column in a narrow window.
-pub const COLUMN_SIDE: f32 = 32.;
-/// The line at the bottom with the microphone and the key.
-pub const FOOTER: f32 = 48.;
-pub const FOOTER_SIDE: f32 = 20.;
-/// A setting: label left, control right. 44 rather than the design's 48, so that all nine settings fit
-/// between the tabs and the footer of a 720 x 560 window.
-pub const ROW: f32 = 44.;
-/// Corner of buttons, fields and segmented controls.
-pub const RADIUS: f32 = 8.;
+/// An item of the sidebar, and the room between two.
+pub const NAV_ITEM: f32 = 36.;
+pub const NAV_GAP: f32 = 2.;
+/// The main panel: its distance from the window's top, right and bottom edges, its corner, and the room
+/// inside it at the sides and at the top.
+pub const PANEL_INSET: f32 = 8.;
+pub const PANEL_RADIUS: f32 = 12.;
+pub const PANEL_SIDE: f32 = 24.;
+pub const PANEL_TOP: f32 = 22.;
+/// The page title's line, and the room under it.
+pub const TITLE: f32 = 26.;
+pub const TITLE_BELOW: f32 = 18.;
+/// The corner of a box (`widgets::surface`).
+pub const BOX_RADIUS: f32 = 14.;
+/// A setting in a box: label left, control right.
+pub const ROW: f32 = 48.;
+/// Buttons: their height and corner. Fields and segmented controls share the corner.
+pub const BUTTON: f32 = 32.;
+pub const RADIUS: f32 = 9.;

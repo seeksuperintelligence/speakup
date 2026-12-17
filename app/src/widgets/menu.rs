@@ -364,7 +364,7 @@ impl Popup {
             .rounded(u(RADIUS))
             .bg(theme.raised)
             .border_1()
-            .border_color(theme.line)
+            .border_color(theme.surface_border)
             .shadow(vec![BoxShadow {
                 color: theme.shadow,
                 offset: point(px(0.), px(8.)),

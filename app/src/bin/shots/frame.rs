@@ -1,4 +1,4 @@
-//! The frame around the pages: tabs, footer, the first run states in the footer, the menu of inputs.
+//! The frame around the pages: sidebar, panel, the first run states in the sidebar's box, the menu of inputs.
 
 use crate::Studio;
 use gpui::{AnyWindowHandle, point, px};
@@ -41,14 +41,15 @@ pub fn draw(studio: &mut Studio) {
         studio.shot(any, &name("undo"));
 
         studio.set(|state| state.deleted = None);
-        studio.click(any, point(px(60.), px(DEFAULT_SIZE.1 - 24.)));
+        // The microphone line of the sidebar's box.
+        studio.click(any, point(px(60.), px(DEFAULT_SIZE.1 - 38.)));
         studio.shot(any, &name("microphones"));
         studio.keys(any, &["escape"]);
 
-        let small = studio.window(theme, (640., 480.));
+        let small = studio.window(theme, speakup::theme::WINDOW_MIN);
         studio.go(small, Section::History);
         studio.shot(small.into(), &name("small"));
-        let wide = studio.window(theme, (1100., 700.));
+        let wide = studio.window(theme, (1200., 800.));
         studio.go(wide, Section::Models);
         studio.shot(wide.into(), &name("wide"));
     }
@@ -59,25 +60,32 @@ struct Gallery;
 
 impl gpui::Render for Gallery {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
-        use gpui::{ParentElement as _, Styled as _, div};
+        use gpui::{IntoElement as _, ParentElement as _, Styled as _, div};
         use speakup::{
             assets::Icon,
             pages::{group, icon_button, page, setting},
             theme::{ActiveTheme as _, FONT, u},
-            widgets::{Choice, Popup, Toggle, progress_ring},
+            widgets::{Button, ButtonKind, Choice, Popup, Toggle, progress_ring},
         };
         let theme = *cx.theme();
         let keep = ["Last 10", "Last 50", "Last 200", "Everything"].map(|name| Choice::new(name, "")).to_vec();
         let keep = keep.into_iter().chain([Choice::new("Delete everything", "").apart()]).collect();
-        div().size_full().bg(theme.bg).font_family(FONT).text_color(theme.text).text_size(u(15.)).line_height(u(20.)).child(
+        div().size_full().bg(theme.bg).flex().flex_col().font_family(FONT).text_color(theme.text).text_size(u(15.)).line_height(u(20.)).child(
             page(
                 "gallery",
+                "Gallery",
                 div()
                     .flex()
                     .flex_col()
-                    .child(group("Speech model", cx))
-                    .child(setting("Type while I speak", Toggle::new("live", "Type while I speak", true)))
-                    .child(setting("Keep history", Popup::new("keep", "Keep history", keep, 3).quiet().align_right()))
+                    .child(group(
+                        "Dictation",
+                        [
+                            setting("Type while I speak", Toggle::new("live", "Type while I speak", true)).into_any_element(),
+                            setting("Keep history", Popup::new("keep", "Keep history", keep, 3).quiet().align_right()).into_any_element(),
+                            setting("Shortcut", Button::new("shortcut").label("⌥  Right Option")).into_any_element(),
+                        ],
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -85,8 +93,11 @@ impl gpui::Render for Gallery {
                             .gap(u(12.))
                             .child(icon_button("open", Icon::ArrowOut, 14., "Open on Hugging Face", cx))
                             .child(progress_ring(0.43, 30., theme.accent, theme.fill_hover).child(speakup::assets::icon(Icon::Pause, 14.).text_color(theme.text)))
-                            .child(progress_ring(1., 30., theme.text_3, theme.fill_hover)),
+                            .child(progress_ring(1., 30., theme.text_3, theme.fill_hover))
+                            .child(Button::new("download").icon(Icon::ArrowDown).label("Download"))
+                            .child(Button::new("get").kind(ButtonKind::Primary).icon(Icon::ArrowDown).label("Download")),
                     ),
+                cx,
             ),
         )
     }
@@ -99,7 +110,7 @@ pub fn gallery(studio: &mut Studio) {
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
         let window = studio
             .cx
-            .open_window(gpui::size(px(DEFAULT_SIZE.0), px(300.)), |_, cx| gpui::AppContext::new(cx, |_| Gallery))
+            .open_window(gpui::size(px(DEFAULT_SIZE.0 - 208.), px(400.)), |_, cx| gpui::AppContext::new(cx, |_| Gallery))
             .expect("could not open a headless window");
         let any: AnyWindowHandle = window.into();
         studio.cx.simulate_window_scale_factor_change(any, studio.scale);
@@ -109,7 +120,7 @@ pub fn gallery(studio: &mut Studio) {
         });
         studio.settle();
         studio.shot(any, &format!("gallery-{look}"));
-        studio.click(any, point(px(600.), px(24. + 20. + 48. + 24.)));
+        studio.click(any, point(px(560.), px(22. + 26. + 18. + 26. + 48. + 24.)));
         studio.shot(any, &format!("gallery-{look}-keep"));
     }
 }

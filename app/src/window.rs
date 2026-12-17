@@ -1,20 +1,25 @@
-//! The main window: a top strip with three centred tabs, one page in a centred column, and a footer.
+//! The main window: a sidebar with the three pages and a box for the key and the microphone, and the
+//! main panel, a rounded box inset from the window's edges, which holds the page.
 
-pub(crate) mod footer;
+pub(crate) mod side;
 
 use crate::{
     app,
     pages::{history::HistoryPage, models::ModelsPage, settings::SettingsPage},
     state,
-    theme::{ActiveTheme, FONT, MEDIUM, TOP, Theme, u},
-    widgets::{SNAPPY, focus_ring},
+    assets::{Icon, icon},
+    theme::{
+        ActiveTheme, FONT, MEDIUM, NAV_GAP, NAV_ITEM, NAV_TOP, PANEL_INSET, PANEL_RADIUS, RADIUS, SIDEBAR, SIDEBAR_SIDE, TOP,
+        Theme, u,
+    },
+    widgets::{SNAPPY, focus_ring, surface},
     window_state::{self, SavedWindow},
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable,
-    IntoElement, MouseButton, Pixels, Render, Role, SharedString, SpringAnimation, Subscription, Task, TextRun,
+    IntoElement, MouseButton, Pixels, Render, Role, SharedString, SpringAnimation, Subscription, Task,
     TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, div, ease_out_quint,
-    font, point, prelude::*, px, size,
+    point, prelude::*, px, size,
 };
 use std::time::Duration;
 
@@ -33,6 +38,14 @@ impl Section {
             Section::Models => "Models",
             Section::History => "History",
             Section::Settings => "Settings",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Section::Models => Icon::Models,
+            Section::History => Icon::History,
+            Section::Settings => Icon::Settings,
         }
     }
 }
@@ -58,12 +71,6 @@ impl Focusable for MainWindow {
     }
 }
 
-/// The tabs: 30 high, 14 at the sides, 2 apart.
-const TAB_HEIGHT: f32 = 30.;
-const TAB_SIDE: f32 = 14.;
-const TAB_GAP: f32 = 2.;
-const TAB_TEXT: f32 = 14.;
-
 impl MainWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
@@ -82,7 +89,7 @@ impl MainWindow {
             saving: None,
             _subs: vec![
                 cx.observe(&state::state(cx), |this, state, cx| {
-                    let left = state.read(cx).deleted.as_ref().and_then(|deleted| footer::UNDO.checked_sub(deleted.at.elapsed()));
+                    let left = state.read(cx).deleted.as_ref().and_then(|deleted| side::UNDO.checked_sub(deleted.at.elapsed()));
                     if let Some(left) = left {
                         this.undo_ends = Some(cx.spawn(async move |this, cx| {
                             cx.background_executor().timer(left).await;
@@ -146,9 +153,11 @@ impl MainWindow {
         crate::mac::set_min_size(window, window_state::MIN_SIZE.0 * scale, window_state::MIN_SIZE.1 * scale);
     }
 
-    fn tab(&self, section: Section, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    /// One item of the sidebar: icon and name. The highlight behind the chosen one is drawn by `nav`.
+    fn nav_item(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let selected = self.section == section;
+        let color = if selected { theme.text } else { theme.text_2 };
         div()
             .id(section.title())
             .role(Role::Tab)
@@ -157,59 +166,70 @@ impl MainWindow {
             .tab_index(0)
             .flex()
             .items_center()
-            .justify_center()
-            .w(u(width))
-            .h(u(TAB_HEIGHT))
-            .rounded(u(8.))
-            .text_size(u(TAB_TEXT))
-            .line_height(u(20.))
+            .gap(u(10.))
+            .h(u(NAV_ITEM))
+            .px(u(13.))
+            .rounded(u(RADIUS))
             .font_weight(MEDIUM)
-            .text_color(if selected { theme.text } else { theme.text.opacity(0.6) })
+            .text_color(color)
             .cursor_pointer()
             .hover(move |style| style.text_color(theme.text))
             .focus_visible(focus_ring(&theme))
+            .child(icon(section.icon(), 16.).text_color(color))
             .child(section.title())
-            // The strip under the tabs moves the window, so the press must not reach it.
+            // The sidebar moves the window, so the press must not reach it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // Also the first click into a window in the background lands here.
             .on_click(cx.listener(move |this, _, window, cx| this.go(section, window, cx)))
     }
 
-    /// The tabs, centred in the window, with a highlight that slides to the chosen one.
-    fn tabs(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The three pages, with a highlight that slides to the chosen one.
+    fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let widths = Section::ALL.map(|section| text_width(section.title(), TAB_TEXT, window) + 2. * TAB_SIDE);
         let index = Section::ALL.iter().position(|section| *section == self.section).unwrap_or(0);
         div()
             .relative()
             .flex()
-            .gap(u(TAB_GAP))
+            .flex_col()
+            .gap(u(NAV_GAP))
             .child(
                 div()
                     .absolute()
-                    .top_0()
-                    .h(u(TAB_HEIGHT))
-                    .rounded(u(8.))
-                    .bg(theme.selected)
-                    .with_spring(("tab-highlight", self.jumps), SpringAnimation::new(SNAPPY).to(index as f32), move |el, at| {
-                        let (left, width) = crate::widgets::between_gaps(&widths, TAB_GAP, at);
-                        el.left(u(left)).w(u(width))
+                    .left_0()
+                    .right_0()
+                    .h(u(NAV_ITEM))
+                    .rounded(u(RADIUS))
+                    .bg(theme.nav)
+                    .border_1()
+                    .border_color(theme.nav_border)
+                    .when(!theme.dark, |el| el.shadow(crate::widgets::raised(&theme)))
+                    .with_spring(("nav-highlight", self.jumps), SpringAnimation::new(SNAPPY).to(index as f32), move |el, at| {
+                        el.top(u(at * (NAV_ITEM + NAV_GAP)))
                     }),
             )
-            .children(Section::ALL.into_iter().zip(widths).map(|(section, width)| self.tab(section, width, cx).into_any_element()).collect::<Vec<_>>())
+            .children(Section::ALL.map(|section| self.nav_item(section, cx).into_any_element()))
     }
 
-    /// The strip at the top: it moves the window, and a double click zooms it as set in System Settings.
-    fn top(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The sidebar: it moves the window, and a double click zooms it as set in System Settings.
+    fn sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .id("top")
+            .id("sidebar")
             .flex()
+            .flex_col()
             .flex_none()
-            .items_center()
-            .justify_center()
-            .h(u(TOP))
-            .w_full()
-            .child(self.tabs(window, cx))
+            .justify_between()
+            .w(u(SIDEBAR))
+            .h_full()
+            .px(u(SIDEBAR_SIDE))
+            .pt(u(NAV_TOP))
+            .pb(u(SIDEBAR_SIDE))
+            .child(self.nav(cx))
+            .child(
+                div()
+                    // The menu of inputs opens over the page, and clicks in the box must not move the window.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(side::talk_box(window, cx)),
+            )
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = true))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
@@ -225,6 +245,53 @@ impl MainWindow {
             })
     }
 
+    /// "Deleted. Undo", floating at the bottom of the panel for a few seconds.
+    fn undo(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let theme = *cx.theme();
+        let state = state::state(cx).read(cx);
+        state.deleted.as_ref().filter(|deleted| deleted.at.elapsed() < side::UNDO)?;
+        Some(
+            div().absolute().left_0().right_0().bottom(u(16.)).flex().justify_center().child(
+                surface(cx)
+                    .flex()
+                    .items_center()
+                    .gap(u(4.))
+                    .h(u(36.))
+                    .pl(u(14.))
+                    .pr(u(4.))
+                    .text_size(u(13.))
+                    .text_color(theme.text_2)
+                    .shadow(vec![gpui::BoxShadow {
+                        color: theme.shadow,
+                        offset: point(px(0.), px(6.)),
+                        blur_radius: px(18.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child("Deleted.")
+                    .child(
+                        div()
+                            .id("undo")
+                            .role(Role::Button)
+                            .tab_index(0)
+                            .flex()
+                            .items_center()
+                            .h(u(28.))
+                            .px(u(10.))
+                            .rounded(u(7.))
+                            .font_weight(MEDIUM)
+                            .text_color(theme.accent_text)
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(theme.fill_2))
+                            .active(move |style| style.bg(theme.well))
+                            .focus_visible(focus_ring(&theme))
+                            .child("Undo")
+                            .on_click(|_, _, cx| state::act(state::Command::UndoDelete, cx)),
+                    ),
+            ),
+        )
+    }
+
     fn page(&self) -> AnyElement {
         match self.section {
             Section::Models => self.models.clone().into_any_element(),
@@ -234,25 +301,9 @@ impl MainWindow {
     }
 }
 
-/// Where the traffic lights go at a scale: 20 from the left, centred in the strip. They are 14 high.
+/// Where the traffic lights go at a scale: 20 from the left, centred 26 from the top. They are 14 high.
 fn traffic_lights(scale: f32) -> gpui::Point<Pixels> {
-    point(px(20.), px((TOP * scale / 2. - 7.).round()))
-}
-
-/// How wide a line of text in the medium weight is, in design pixels.
-fn text_width(text: &'static str, size: f32, window: &mut Window) -> f32 {
-    let rem = f32::from(window.rem_size());
-    let run = TextRun {
-        len: text.len(),
-        font: gpui::Font { weight: MEDIUM, ..font(FONT) },
-        color: gpui::black(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let line = window.text_system().shape_line(SharedString::from(text), u(size).to_pixels(px(rem)), &[run], None);
-    // Rounded up, so the label never touches the highlight's edge.
-    (f32::from(line.width) * crate::theme::BASE_REM / rem).ceil()
+    point(px((20. * scale - 1.).round()), px((TOP * scale / 2. - 7.).round()))
 }
 
 impl Render for MainWindow {
@@ -265,8 +316,7 @@ impl Render for MainWindow {
             .key_context("Main")
             .size_full()
             .flex()
-            .flex_col()
-            .bg(theme.bg)
+            .bg(theme.window_bg)
             .font_family(FONT)
             .text_color(theme.text)
             .text_size(u(15.))
@@ -279,18 +329,30 @@ impl Render for MainWindow {
             .on_action(|_: &app::FocusPrev, window, cx| window.focus_prev(cx))
             .on_action(|_: &app::Minimize, window, _| window.minimize_window())
             .on_action(|_: &app::CloseWindow, window, _| window.remove_window())
-            .child(self.top(window, cx))
+            .child(self.sidebar(window, cx))
             .child(
-                div().flex_1().min_h_0().child(
-                    div().size_full().child(self.page()).with_animation(
-                        // A new id for each page starts the fade again.
-                        SharedString::from(title),
-                        Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
-                        |el, t| el.opacity(t),
-                    ),
-                ),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .my(u(PANEL_INSET))
+                    .mr(u(PANEL_INSET))
+                    .bg(theme.bg)
+                    .border_1()
+                    .border_color(theme.panel_border)
+                    .rounded(u(PANEL_RADIUS))
+                    // The page scrolls inside; nothing of it may show outside the panel.
+                    .overflow_hidden()
+                    .child(
+                        div().size_full().child(self.page()).with_animation(
+                            // A new id for each page starts the fade again.
+                            SharedString::from(title),
+                            Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                            |el, t| el.opacity(t),
+                        ),
+                    )
+                    .children(self.undo(cx)),
             )
-            .child(footer::footer(window, cx))
     }
 }
 

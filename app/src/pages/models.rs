@@ -6,7 +6,7 @@
 
 use crate::{
     assets::{Icon, icon},
-    pages::{group, icon_button, page, size},
+    pages::{heading, icon_button, page, size},
     state::{self, Command, Engine, State},
     theme::{ActiveTheme, Theme, u},
     widgets::{Button, focus_ring, progress_ring, tip},
@@ -293,11 +293,11 @@ impl Render for ModelsPage {
             .collect();
         let rows: Vec<AnyElement> = lines.into_iter().enumerate().map(|(ix, line)| self.row(ix, line, window, cx)).collect();
 
-        let heading = |text: &'static str, width: f32| group(text, cx).flex().flex_none().justify_end().w(u(width));
+        let heading = |text: &'static str, width: f32| heading(text, cx).flex().flex_none().justify_end().w(u(width));
         let headings = div()
             .flex()
             .pb(u(10.))
-            .child(group("Speech model", cx).flex_1().min_w_0())
+            .child(crate::pages::heading("Speech model", cx).flex_1().min_w_0())
             .child(
                 div()
                     .id("accuracy")
@@ -306,7 +306,7 @@ impl Render for ModelsPage {
             )
             .child(heading("Size", SIZE))
             .child(div().flex_none().w(u(ACTION)));
-        page("models", div().flex().flex_col().child(headings).children(rows))
+        page("models", "Models", div().flex().flex_col().child(headings).children(rows), cx)
     }
 }
 

@@ -8,12 +8,12 @@ mod find;
 mod when;
 
 use crate::{
-    pages::{column, group},
+    pages::{heading, inset, titled},
     state::{self, Command, State},
     text_input::{self, Changed, TextInput},
-    theme::{ActiveTheme, CONTENT_TOP, RADIUS, TOP, u},
+    theme::{ActiveTheme, RADIUS, u},
     widgets::Scrollbar,
-    window::footer::UNDO,
+    window::side::UNDO,
 };
 use find::Query;
 use gpui::{
@@ -498,11 +498,11 @@ impl HistoryPage {
     fn line(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let content = match self.rows.get(ix).copied() {
             // 34 from the last entry to a day (it has 24 under it already), nothing above the first.
-            Some(Row::Day(day)) => div().when(ix > 0, |el| el.pt(u(34. - entry::BELOW))).pb(u(12.)).child(group(day.title(&self.today), cx)).into_any_element(),
+            Some(Row::Day(day)) => div().when(ix > 0, |el| el.pt(u(34. - entry::BELOW))).pb(u(12.)).child(heading(day.title(&self.today), cx)).into_any_element(),
             Some(Row::Entry(at, id)) => self.entry(at, id, window, cx),
             None => return div().into_any_element(),
         };
-        column(content).into_any_element()
+        inset(content).into_any_element()
     }
 }
 
@@ -510,8 +510,8 @@ impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.rows.is_empty();
         let searching = self.shows_search(window, cx);
-        // Below the strip: 24 to the search field and 26 under it, or 24 to the first day.
-        let top = if searching { 26. } else { CONTENT_TOP - TOP };
+        // The list's own room above the first day, under the title line's fade.
+        let top = crate::pages::FADE;
         div()
             .id("history")
             .track_focus(&self.focus)
@@ -535,16 +535,16 @@ impl Render for HistoryPage {
                     cx.stop_propagation();
                 }
             }))
-            .when(searching, |el| el.child(column(self.search_field(window, cx)).flex_none().pt(u(CONTENT_TOP - TOP))))
-            .child(
+            .child(titled(
+                "History",
+                searching.then(|| div().w(u(220.)).child(self.search_field(window, cx)).into_any_element()),
                 div()
                     .id("history-list")
                     .role(Role::List)
                     .aria_label("History")
                     .group("scroll")
                     .relative()
-                    .flex_1()
-                    .min_h_0() // without this the list grows to its full height and never scrolls
+                    .size_full()
                     .on_mouse_move(cx.listener(|this, _, _, cx| {
                         if !std::mem::replace(&mut this.pointing, true) {
                             cx.notify();
@@ -556,12 +556,14 @@ impl Render for HistoryPage {
                             cx.notify();
                         }
                     }))
-                    .when(empty, |el| el.child(column(self.nothing(cx)).pt(u(top))))
+                    .when(empty, |el| el.child(inset(self.nothing(cx)).pt(u(top))))
                     .when(!empty, |el| {
                         el.child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.line(ix, window, cx))).size_full().pt(u(top)))
+                            .children(crate::pages::fades(cx))
                             .child(Scrollbar::new("history-scrollbar", &self.list))
                     }),
-            )
+                cx,
+            ))
     }
 }
 

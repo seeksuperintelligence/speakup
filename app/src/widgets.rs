@@ -3,7 +3,7 @@
 
 use crate::{
     assets::{Icon, icon},
-    theme::{ActiveTheme, MEDIUM, RADIUS, Theme, u},
+    theme::{ActiveTheme, BOX_RADIUS, BUTTON, MEDIUM, RADIUS, Theme, u},
 };
 use gpui::{
     AnyView, App, BoxShadow, ClickEvent, Context, ElementId, Interpolate, IntoElement,
@@ -19,6 +19,47 @@ pub use menu::{Choice, Opens, Popup, meter};
 pub use ring::progress_ring;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// A box: the one container of the design. `#1b1b1e`, a 1 px edge, corner 14, a highlight along the
+/// top and a small soft shadow. Give it padding, or rows made with `pages::setting`.
+pub fn surface(cx: &App) -> gpui::Div {
+    let theme = *cx.theme();
+    div()
+        .relative()
+        .bg(theme.surface)
+        .border_1()
+        .border_color(theme.surface_border)
+        .rounded(u(BOX_RADIUS))
+        .shadow(raised(&theme))
+}
+
+/// One row of a box that is drawn in parts, such as a row of a virtual list: the first part has the
+/// top corners and the top edge, the last one the bottom ones, and every other part a line above it.
+/// GPUI has one colour per border, so these lines are the edge's colour rather than `line`.
+pub fn surface_part(first: bool, last: bool, cx: &App) -> gpui::Div {
+    let theme = *cx.theme();
+    let corner = u(BOX_RADIUS);
+    div()
+        .relative()
+        .bg(theme.surface)
+        .border_l_1()
+        .border_r_1()
+        .border_t_1()
+        .border_color(theme.surface_border)
+        .when(first, |el| el.rounded_t(corner).shadow(vec![highlight(&theme)]))
+        .when(last, |el| el.border_b_1().rounded_b(corner))
+}
+
+/// The light along the top edge of a raised thing.
+fn highlight(theme: &Theme) -> BoxShadow {
+    BoxShadow { color: theme.highlight, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }
+}
+
+/// The highlight and a small soft shadow under boxes and buttons.
+pub fn raised(theme: &Theme) -> Vec<BoxShadow> {
+    let under = if theme.dark { gpui::black().opacity(0.31) } else { gpui::black().opacity(0.05) };
+    vec![highlight(theme), BoxShadow { color: under, offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]
+}
 
 /// Quick and without wobble: damping ratio just under 1.
 pub const SNAPPY: SpringConfig = SpringConfig::new(900., 56., 1.);
@@ -158,15 +199,19 @@ impl RenderOnce for Button {
             .flex_none()
             .items_center()
             .justify_center()
-            .gap(u(6.))
-            .h(u(30.))
+            .gap(u(7.))
+            .h(u(BUTTON))
             .map(|el| match self.width {
                 Some(width) => el.w(u(width)),
-                None if icon_only => el.w(u(30.)),
-                None => el.px(u(11.)),
+                None if icon_only => el.w(u(BUTTON)),
+                None => el.px(u(14.)),
             })
             .rounded(u(RADIUS))
             .bg(bg)
+            .when(self.kind != ButtonKind::Quiet, |el| {
+                let edge = if self.kind == ButtonKind::Primary { gpui::white().opacity(0.14) } else { theme.surface_border };
+                el.border_1().border_color(edge).shadow(raised(&theme))
+            })
             .text_size(u(14.))
             .line_height(u(20.))
             .font_weight(MEDIUM)

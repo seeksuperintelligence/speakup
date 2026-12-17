@@ -1,83 +1,165 @@
-//! The line at the bottom of every page: the microphone on the left, the key on the right. It is also the
-//! first run: whatever is still missing takes the place of what it blocks.
+//! The box at the bottom of the sidebar: the key to talk with, and the microphone. It is also the first
+//! run: whatever is still missing takes the place of what it blocks, with a blue dot on its icon.
 
 use super::{MainWindow, Section};
 use crate::{
-    pages::settings::mics::watched,
     assets::{Icon, icon},
+    pages::settings::mics::watched,
     state::{self, Command, Permission, Phase, State},
-    theme::{ActiveTheme, FOOTER, FOOTER_SIDE, MEDIUM, Theme, u},
-    widgets::{Choice, Opens, Popup, focus_ring, tip},
+    theme::{ActiveTheme, MEDIUM, RADIUS, Theme, u},
+    widgets::{Choice, Opens, Popup, focus_ring, surface, tip},
 };
-use gpui::{App, IntoElement, SharedString, Stateful, Div, Window, div, prelude::*};
+use gpui::{AnyElement, App, BoxShadow, Div, IntoElement, SharedString, Stateful, Window, div, point, prelude::*, px};
 use speakup_core::{Mic, MicChoice, Trigger};
 use std::time::Duration;
 
-pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
+/// How long "Deleted. Undo" stays at the bottom of the panel.
+pub const UNDO: Duration = Duration::from_secs(6);
+
+pub fn talk_box(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = *cx.theme();
     let state = state::state(cx).read(cx);
+    let verb = match state.settings.trigger {
+        Trigger::Hold => "Hold to talk",
+        Trigger::Press => "Press to talk",
+    };
+    let shortcut: SharedString = state.settings.shortcut.label().into();
+    let key = if state.in_use().is_none() {
+        line("talk", cap(state, &theme), "Get a model", "to start talking", true, &theme)
+            .on_click(|_, window, cx| go(Section::Models, window, cx))
+    } else {
+        match state.allowed.accessibility {
+            Permission::Granted => line("talk", cap(state, &theme), shortcut.clone(), verb, false, &theme)
+                .tooltip(tip(shortcut, None))
+                .on_click(|_, window, cx| go(Section::Settings, window, cx)),
+            Permission::Partial => line("talk", cap(state, &theme), "Finish allowing typing", verb, true, &theme)
+                .tooltip(tip("Click ⓘ next to SpeakUp and choose All Apps", None))
+                .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx)),
+            // Since macOS 27.3 asking adds nothing to the list it opens, so the one step to take goes along.
+            Permission::Unasked | Permission::Denied => line("talk", cap(state, &theme), "Allow typing", verb, true, &theme)
+                .tooltip(tip("Under System & App Protection Override, click + and add SpeakUp", None))
+                .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx)),
+        }
+    };
     let microphone = match state.allowed.microphone {
-        Permission::Granted => microphone(state, window, cx).into_any_element(),
-        _ => link("allow-microphone", "Allow the microphone", None, &theme)
+        Permission::Granted => microphone(state, window, cx),
+        _ => line("allow-microphone", well(Icon::MicOff, &theme), "Allow the microphone", "Microphone", true, &theme)
             .on_click(|_, _, cx| state::act(Command::AllowMicrophone, cx))
             .into_any_element(),
     };
-    let key = if state.in_use().is_none() {
-        link("get-model", "Get a model to start", None, &theme)
-            .on_click(|_, window, cx| go(Section::Models, window, cx))
-            .into_any_element()
-    } else {
-        match state.allowed.accessibility {
-            Permission::Granted => talk(state, &theme).into_any_element(),
-            Permission::Partial => {
-                link("allow-typing", "Finish allowing typing", Some("Click ⓘ next to SpeakUp and choose All Apps"), &theme)
-                    .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx))
-                    .into_any_element()
-            }
-            // Since macOS 27.3 asking adds nothing to the list it opens, so the one step to take goes along.
-            Permission::Unasked | Permission::Denied => {
-                link("allow-typing", "Allow typing", Some("Under System & App Protection Override, click + and add SpeakUp"), &theme)
-                    .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx))
-                    .into_any_element()
-            }
-        }
-    };
-    let undo = state.deleted.as_ref().is_some_and(|deleted| deleted.at.elapsed() < UNDO);
-    div()
-        .relative()
+    surface(cx)
         .flex()
-        .flex_none()
-        .items_center()
-        .justify_between()
-        .gap(u(16.))
-        .h(u(FOOTER))
-        .px(u(FOOTER_SIDE))
+        .flex_col()
+        .px(u(6.))
+        .py(u(7.))
         .text_size(u(13.))
         .line_height(u(18.))
-        .text_color(theme.text_quiet)
-        .child(div().flex().min_w_0().child(microphone))
-        .child(div().flex().flex_none().child(key))
-        .when(undo, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(u(6.))
-                    .child("Deleted.")
-                    .child(
-                        link("undo", "Undo", None, &theme).on_click(|_, _, cx| state::act(Command::UndoDelete, cx)),
-                    ),
-            )
-        })
+        .child(key)
+        .child(microphone)
 }
 
-/// How long "Deleted. Undo" stays in the middle of the footer.
-pub const UNDO: Duration = Duration::from_secs(6);
+/// One line of the box: an icon square, a name over a quiet second line. When `todo`, the name is the step
+/// to take, in blue, and the icon carries a blue dot. The whole line is the button.
+fn line(
+    id: &'static str,
+    square: impl IntoElement,
+    name: impl Into<SharedString>,
+    second: impl Into<SharedString>,
+    todo: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let theme = *theme;
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .tab_index(0)
+        .flex()
+        .items_center()
+        .gap(u(10.))
+        .px(u(6.))
+        .py(u(5.))
+        .rounded(u(RADIUS))
+        .cursor_pointer()
+        .hover(move |style| style.bg(theme.fill_2))
+        .active(move |style| style.bg(theme.well))
+        .focus_visible(focus_ring(&theme))
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .child(square)
+                .when(todo, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top(u(-3.))
+                            .right(u(-3.))
+                            .size(u(10.))
+                            .rounded_full()
+                            .border_2()
+                            .border_color(theme.surface)
+                            .bg(theme.accent_fill),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(MEDIUM)
+                        .text_color(if todo { theme.accent_text } else { theme.text })
+                        .child(name.into()),
+                )
+                .child(div().truncate().text_color(theme.text_2).child(second.into())),
+        )
+}
 
-/// Goes to a page of the main window from the footer.
+/// The key cap, 28 square. It goes down and turns blue while the real key is down.
+fn cap(state: &State, theme: &Theme) -> Div {
+    let down = matches!(state.phase, Phase::Opening | Phase::Listening { .. });
+    let (top, bottom, edge, under): (gpui::Hsla, gpui::Hsla, gpui::Hsla, gpui::Hsla) = if theme.dark {
+        (gpui::rgb(0x34343a).into(), gpui::rgb(0x2a2a2f).into(), gpui::white().opacity(0.11), gpui::rgb(0x0a0a0b).into())
+    } else {
+        (gpui::white(), gpui::rgb(0xf4f4f6).into(), gpui::black().opacity(0.12), gpui::black().opacity(0.14))
+    };
+    let base = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(u(28.))
+        .rounded(u(8.))
+        .border_1()
+        .text_size(u(14.))
+        .line_height(u(18.));
+    if down {
+        base.mt(u(2.)).bg(theme.accent_fill).border_color(gpui::white().opacity(0.14)).text_color(theme.on_accent)
+    } else {
+        base.mb(u(2.))
+            .bg(gpui::linear_gradient(180., gpui::linear_color_stop(top, 0.), gpui::linear_color_stop(bottom, 1.)))
+            .border_color(edge)
+            .text_color(theme.text)
+            .shadow(vec![BoxShadow { color: under, offset: point(px(0.), px(2.)), blur_radius: px(0.), spread_radius: px(0.), inset: false }])
+    }
+    .child(state.settings.shortcut.symbol())
+}
+
+/// An icon in a quiet 28 square.
+fn well(name: Icon, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(u(28.))
+        .rounded(u(8.))
+        .bg(theme.well)
+        .child(icon(name, 16.).text_color(theme.text))
+}
+
+/// Goes to a page of the main window.
 fn go(section: Section, window: &mut Window, cx: &mut App) {
     if let Some(main) = window.root::<MainWindow>().flatten() {
         main.update(cx, |main, cx| main.go(section, window, cx));
@@ -85,7 +167,7 @@ fn go(section: Section, window: &mut Window, cx: &mut App) {
 }
 
 /// The input that will be used. A click opens the list of inputs upwards.
-fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use<> {
+fn microphone(state: &State, _: &mut Window, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     let chosen = &state.settings.mic;
     let mac_default = state.mics.iter().find(|mic| mic.is_default);
@@ -120,21 +202,27 @@ fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use
         MicChoice::Device { uid, .. } => state.mics.iter().position(|mic| &mic.uid == uid).map_or(0, |ix| ix + first),
     };
     let mics = state.mics.clone();
-    Popup::new("footer-mic", "Microphone", choices, selected)
-        .opens(Opens::Up)
-        .trigger(
+    let content = div()
+        .flex()
+        .items_center()
+        .gap(u(10.))
+        .w_full()
+        .px(u(6.))
+        .py(u(5.))
+        .rounded(u(RADIUS))
+        .hover(move |style| style.bg(theme.fill_2))
+        .child(well(Icon::Mic, &theme).flex_none())
+        .child(
             div()
                 .flex()
-                .items_center()
-                // 8 in the design; the microphone's drawing has a pixel of air on its right.
-                .gap(u(7.))
-                .h(u(28.))
+                .flex_col()
                 .min_w_0()
-                .text_color(theme.text_quiet)
-                .hover(move |style| style.text_color(theme.text))
-                .child(icon(Icon::Mic, 16.).text_color(theme.text_quiet))
-                .child(div().truncate().child(name)),
-        )
+                .child(div().truncate().font_weight(MEDIUM).text_color(theme.text).child(name))
+                .child(div().truncate().text_color(theme.text_2).child("Microphone")),
+        );
+    Popup::new("side-mic", "Microphone", choices, selected)
+        .opens(Opens::Up)
+        .trigger(content)
         .on_open(|open, _, cx| state::act(Command::WatchMics(open), cx))
         .on_change(move |ix, _, cx| {
             let mic = match ix.checked_sub(first).and_then(|ix| mics.get(ix)) {
@@ -147,68 +235,5 @@ fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use
             };
             state::change(cx, |settings| settings.mic = mic);
         })
-}
-
-/// "Hold [key] to talk". The cap goes down while the real key is. A click shows where to change it.
-fn talk(state: &State, theme: &Theme) -> Stateful<Div> {
-    let theme = *theme;
-    let listening = matches!(state.phase, Phase::Opening | Phase::Listening { .. });
-    let verb = match state.settings.trigger {
-        Trigger::Hold => "Hold",
-        Trigger::Press => "Press",
-    };
-    div()
-        .id("talk")
-        .flex()
-        .items_center()
-        .gap(u(8.))
-        .h(u(28.))
-        .rounded(u(6.))
-        .cursor_pointer()
-        .hover(move |style| style.text_color(theme.text))
-        .focus_visible(focus_ring(&theme))
-        .tooltip(tip(SharedString::from(state.settings.shortcut.label()), None))
-        .child(verb)
-        .child(small_cap(state.settings.shortcut.symbol(), listening, &theme))
-        .child("to talk")
-        .on_click(|_, window, cx| go(Section::Settings, window, cx))
-}
-
-/// The key cap at the size of the footer's text. It turns blue while the real key is down.
-fn small_cap(symbol: String, down: bool, theme: &Theme) -> impl IntoElement + use<> {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .min_w(u(22.))
-        .h(u(22.))
-        .px(u(4.))
-        .rounded(u(6.))
-        .bg(if down { theme.accent_fill } else { theme.fill })
-        .text_color(if down { theme.on_accent } else { theme.text })
-        .child(symbol)
-}
-
-/// A step that is still missing, as a quiet button in the accent colour.
-fn link(id: &'static str, text: &'static str, tooltip: Option<&'static str>, theme: &Theme) -> Stateful<Div> {
-    let theme = *theme;
-    div()
-        .id(id)
-        .role(gpui::Role::Button)
-        .tab_index(0)
-        .flex()
-        .items_center()
-        .h(u(28.))
-        .px(u(8.))
-        .mx(u(-8.))
-        .rounded(u(6.))
-        .font_weight(MEDIUM)
-        .text_color(theme.accent_text)
-        .cursor_pointer()
-        .hover(move |style| style.bg(theme.fill_2))
-        .active(move |style| style.bg(theme.fill))
-        .focus_visible(focus_ring(&theme))
-        .when_some(tooltip, |el, text| el.tooltip(tip(text, None)))
-        .child(text)
+        .into_any_element()
 }

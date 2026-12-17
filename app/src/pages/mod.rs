@@ -1,4 +1,5 @@
-//! The pages of the window. Each one is a view that watches `State`.
+//! The pages of the window. Each one is a view that watches `State`, drawn inside the main panel.
+//! A page is its title line and a body of groups: a grey label over a box of rows.
 
 pub mod history;
 pub mod models;
@@ -6,50 +7,95 @@ pub mod settings;
 
 use crate::{
     assets::{Icon, icon},
-    theme::{ActiveTheme, COLUMN, COLUMN_SIDE, CONTENT_TOP, MEDIUM, ROW, TOP, u},
-    widgets::{focus_ring, tip},
+    theme::{ActiveTheme, MEDIUM, PANEL_RADIUS, PANEL_SIDE, PANEL_TOP, ROW, TITLE, TITLE_BELOW, u},
+    widgets::{focus_ring, surface, tip},
 };
-use gpui::{App, Div, ElementId, SharedString, Stateful, div, prelude::*};
+use gpui::{AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
 
-/// A whole page: one column, at most `COLUMN` wide and centred, that scrolls between the top strip and
-/// the footer. Add `.track_scroll(..)` to the result to follow or move the scroll position.
-pub fn page(id: impl Into<ElementId>, content: impl IntoElement) -> Stateful<Div> {
-    div().id(id).size_full().overflow_y_scroll().child(column(div().pt(u(CONTENT_TOP - TOP)).pb(u(FADE)).child(content)))
+/// A whole page that scrolls: the title line, then `content`, which scrolls under it inside the panel.
+/// For a page that scrolls in its own way (a list, a tracked scroll handle) use `titled` and `scroller`.
+pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>, content: impl IntoElement, cx: &App) -> Div {
+    titled(title, None, div().relative().size_full().child(scroller(id, content)).children(fades(cx)), cx)
 }
 
-/// The bottom of a scrolling page fades into the background, so that a row cut by the footer reads as
-/// "more below". At the very end only the page's empty bottom lies under it.
-pub const FADE: f32 = 16.;
-
-/// Lay it over the bottom of a page, in a `relative` parent.
-pub fn fade(cx: &App) -> Div {
-    let bg = cx.theme().bg;
+/// The title of a page, 20/26 semibold, with `right` (such as the search field) at the end of its line,
+/// and `body` filling the rest of the panel. The body is `relative`, for fades and scroll bars.
+pub fn titled(title: impl Into<SharedString>, right: Option<AnyElement>, body: impl IntoElement, cx: &App) -> Div {
+    let theme = *cx.theme();
     div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .h(u(FADE))
-        .bg(gpui::linear_gradient(180., gpui::linear_color_stop(bg.opacity(0.), 0.), gpui::linear_color_stop(bg, 1.)))
-}
-
-/// The centred column alone, for a page that scrolls in its own way (such as a long list): full width,
-/// with `content` `COLUMN` wide at most and at least `COLUMN_SIDE` from the window's edges.
-pub fn column(content: impl IntoElement) -> Div {
-    div()
-        .w_full()
+        .size_full()
         .flex()
-        .justify_center()
-        .px(u(COLUMN_SIDE))
-        .child(div().w_full().max_w(u(COLUMN)).min_w_0().child(content))
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .gap(u(16.))
+                .h(u(TITLE))
+                .mt(u(PANEL_TOP))
+                // The fade under the title takes the rest of the room below it.
+                .mb(u(TITLE_BELOW - FADE))
+                .px(u(PANEL_SIDE))
+                .child(
+                    div()
+                        .text_size(u(20.))
+                        .line_height(u(TITLE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .truncate()
+                        .child(title.into()),
+                )
+                .children(right.map(|right| div().flex().flex_none().items_center().child(right))),
+        )
+        .child(div().relative().flex_1().min_h_0().child(body))
 }
 
-/// The quiet heading of a group, 13/18 in `text_3`: "Speech model", "Today".
-pub fn group(title: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_size(u(13.)).line_height(u(18.)).text_color(cx.theme().text_3).child(title.into())
+/// The scrolling part of a page: `content` 24 from the panel's sides, with room at the top and the bottom
+/// for the fades. Add `.track_scroll(..)` to follow or move the scroll position.
+pub fn scroller(id: impl Into<ElementId>, content: impl IntoElement) -> Stateful<Div> {
+    div().id(id).size_full().overflow_y_scroll().child(inset(div().pt(u(FADE)).pb(u(PANEL_SIDE)).child(content)))
 }
 
-/// One setting: its name left in the medium weight, its control right, 48 high.
+/// Content 24 from the panel's sides, for a page that scrolls in its own way, such as one row of a list.
+pub fn inset(content: impl IntoElement) -> Div {
+    div().w_full().px(u(PANEL_SIDE)).child(div().w_full().min_w_0().child(content))
+}
+
+/// Content scrolls under the title line and ends at the panel's bottom; both edges fade into the panel,
+/// so that a row cut there reads as "more". At rest only the empty room of `scroller` lies under them.
+pub const FADE: f32 = 12.;
+
+/// The two fades over a scrolling body: put them into its `relative` parent with `.children(fades(cx))`.
+/// They stay clear of the panel's round corners.
+pub fn fades(cx: &App) -> [Div; 2] {
+    let bg = cx.theme().bg;
+    let edge = |el: Div| el.absolute().left(u(PANEL_RADIUS)).right(u(PANEL_RADIUS)).h(u(FADE));
+    let gradient = |angle| gpui::linear_gradient(angle, gpui::linear_color_stop(bg.opacity(0.), 0.), gpui::linear_color_stop(bg, 1.));
+    [edge(div()).top_0().bg(gradient(0.)), edge(div()).bottom_0().bg(gradient(180.))]
+}
+
+/// The quiet label of a group, 13/18 in `text_3`, 4 in from the box's edge: "Dictation", "Today".
+pub fn heading(title: impl Into<SharedString>, cx: &App) -> Div {
+    div().pl(u(4.)).text_size(u(13.)).line_height(u(18.)).text_color(cx.theme().text_3).child(title.into())
+}
+
+/// A group: its label, 8 above a box with `rows` and lines between them, and 20 below the box.
+pub fn group(title: impl Into<SharedString>, rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+    div().flex().flex_col().pb(u(20.)).child(heading(title, cx).pb(u(8.))).child(lines(surface(cx), rows, cx))
+}
+
+/// `rows` in `container`, one under the other, with a 1 px line between two.
+pub fn lines(container: Div, rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+    let line = cx.theme().line;
+    container
+        .flex()
+        .flex_col()
+        .children(rows.into_iter().enumerate().map(|(ix, row)| div().when(ix > 0, |el| el.border_t_1().border_color(line)).child(row)))
+}
+
+/// One setting in a box: its name left, its control right, 48 high, 16 in on the left and 14 on the right.
 pub fn setting(name: impl Into<SharedString>, control: impl IntoElement) -> Div {
     div()
         .flex()
@@ -58,7 +104,9 @@ pub fn setting(name: impl Into<SharedString>, control: impl IntoElement) -> Div 
         .justify_between()
         .gap(u(16.))
         .h(u(ROW))
-        .child(label(name).flex_none())
+        .pl(u(16.))
+        .pr(u(14.))
+        .child(div().flex_none().child(name.into()))
         .child(div().flex().items_center().justify_end().min_w_0().child(control))
 }
 
