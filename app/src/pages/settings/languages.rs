@@ -1,0 +1,61 @@
+//! Names of languages, the way their speakers write them.
+
+/// Code, own name, English name.
+const NAMES: &[(&str, &str, &str)] = &[
+    ("af", "Afrikaans", "Afrikaans"), ("ar", "العربية", "Arabic"), ("az", "Azərbaycan", "Azerbaijani"),
+    ("be", "Беларуская", "Belarusian"), ("bg", "Български", "Bulgarian"), ("bn", "বাংলা", "Bengali"),
+    ("bs", "Bosanski", "Bosnian"), ("ca", "Català", "Catalan"), ("cs", "Čeština", "Czech"), ("cy", "Cymraeg", "Welsh"),
+    ("da", "Dansk", "Danish"), ("de", "Deutsch", "German"), ("el", "Ελληνικά", "Greek"), ("en", "English", "English"),
+    ("es", "Español", "Spanish"), ("et", "Eesti", "Estonian"), ("eu", "Euskara", "Basque"), ("fa", "فارسی", "Persian"),
+    ("fi", "Suomi", "Finnish"), ("fr", "Français", "French"), ("ga", "Gaeilge", "Irish"), ("gl", "Galego", "Galician"),
+    ("gu", "ગુજરાતી", "Gujarati"), ("he", "עברית", "Hebrew"), ("hi", "हिन्दी", "Hindi"), ("hr", "Hrvatski", "Croatian"),
+    ("hu", "Magyar", "Hungarian"), ("hy", "Հայերեն", "Armenian"), ("id", "Indonesia", "Indonesian"),
+    ("is", "Íslenska", "Icelandic"), ("it", "Italiano", "Italian"), ("ja", "日本語", "Japanese"),
+    ("ka", "ქართული", "Georgian"), ("kk", "Қазақ", "Kazakh"), ("kn", "ಕನ್ನಡ", "Kannada"), ("ko", "한국어", "Korean"),
+    ("lt", "Lietuvių", "Lithuanian"), ("lv", "Latviešu", "Latvian"), ("mk", "Македонски", "Macedonian"),
+    ("ml", "മലയാളം", "Malayalam"), ("mn", "Монгол", "Mongolian"), ("mr", "मराठी", "Marathi"), ("ms", "Melayu", "Malay"),
+    ("mt", "Malti", "Maltese"), ("ne", "नेपाली", "Nepali"), ("nl", "Nederlands", "Dutch"), ("no", "Norsk", "Norwegian"),
+    ("pa", "ਪੰਜਾਬੀ", "Punjabi"), ("pl", "Polski", "Polish"), ("pt", "Português", "Portuguese"), ("ro", "Română", "Romanian"),
+    ("ru", "Русский", "Russian"), ("sk", "Slovenčina", "Slovak"), ("sl", "Slovenščina", "Slovenian"),
+    ("sq", "Shqip", "Albanian"), ("sr", "Српски", "Serbian"), ("sv", "Svenska", "Swedish"), ("sw", "Kiswahili", "Swahili"),
+    ("ta", "தமிழ்", "Tamil"), ("te", "తెలుగు", "Telugu"), ("th", "ไทย", "Thai"), ("tl", "Filipino", "Filipino"),
+    ("tr", "Türkçe", "Turkish"), ("uk", "Українська", "Ukrainian"), ("ur", "اردو", "Urdu"), ("uz", "Oʻzbek", "Uzbek"),
+    ("vi", "Tiếng Việt", "Vietnamese"), ("yue", "粵語", "Cantonese"), ("zh", "中文", "Chinese"),
+];
+
+fn find(code: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    NAMES.iter().find(|(c, ..)| *c == code)
+}
+
+/// "Deutsch". A code that is not in the list stays a code, which is still better than nothing.
+pub fn name(code: &'static str) -> &'static str {
+    find(code).map_or(code, |(_, own, _)| own)
+}
+
+/// "German", or nothing when that is the same word.
+pub fn english(code: &str) -> &'static str {
+    find(code).filter(|(_, own, english)| own != english).map_or("", |(_, _, english)| english)
+}
+
+/// By the English name, so that every alphabet has an order people can follow.
+pub fn sorted(codes: &[&'static str]) -> Vec<&'static str> {
+    let mut codes = codes.to_vec();
+    codes.sort_by_key(|code| find(code).map_or(*code, |(_, _, english)| english));
+    codes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use speakup_core::catalog::CATALOG;
+
+    #[test]
+    fn every_language_of_every_model_has_a_name() {
+        for code in CATALOG.iter().flat_map(|model| model.languages) {
+            assert!(find(code).is_some(), "{code} has no name");
+        }
+        assert_eq!((name("de"), english("de")), ("Deutsch", "German"));
+        assert_eq!((name("en"), english("en")), ("English", ""));
+        assert_eq!(sorted(&["de", "cs", "fr"]), ["cs", "fr", "de"]);
+    }
+}
