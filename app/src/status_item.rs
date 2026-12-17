@@ -8,11 +8,11 @@ use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSEventMask, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSImage,
+    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSImage,
     NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSArray, NSData, NSObject, NSObjectProtocol, NSSize, NSString, ns_string};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusEvent {
@@ -20,6 +20,8 @@ pub enum StatusEvent {
     ToggleRecording,
     /// Put the last dictation on the clipboard.
     CopyLast,
+    /// The input at this place in the Microphone submenu: 0 is "Same as the Mac", then the inputs in order.
+    Microphone(usize),
     Quit,
 }
 
@@ -28,6 +30,10 @@ struct Ivars {
     item: Retained<NSStatusItem>,
     /// The menu says "Stop" instead of "Start talking".
     listening: Cell<bool>,
+    /// There is a dictation to copy.
+    has_last: Cell<bool>,
+    /// The Microphone submenu, and the place of the chosen one in it.
+    mics: RefCell<(Vec<String>, usize)>,
     /// For tests: close the next menu by itself after this many seconds.
     close_after: Cell<Option<f64>>,
 }
@@ -69,6 +75,13 @@ define_class!(
             self.send(StatusEvent::CopyLast);
         }
 
+        #[unsafe(method(micFromMenu:))]
+        fn mic_from_menu(&self, sender: Option<&NSMenuItem>) {
+            if let Some(item) = sender {
+                self.send(StatusEvent::Microphone(item.tag() as usize));
+            }
+        }
+
         #[unsafe(method(quitFromMenu:))]
         fn quit_from_menu(&self, _sender: Option<&AnyObject>) {
             self.send(StatusEvent::Quit);
@@ -86,32 +99,52 @@ impl Target {
         self.ivars().events.unbounded_send(event).ok();
     }
 
+    fn entry(&self, title: &str, action: objc2::runtime::Sel) -> Retained<NSMenuItem> {
+        let entry = NSMenuItem::new(self.mtm());
+        entry.setTitle(&NSString::from_str(title));
+        // SAFETY: the target implements every selector given here and outlives the menu.
+        unsafe {
+            entry.setAction(Some(action));
+            entry.setTarget(Some(self));
+        }
+        entry
+    }
+
+    /// "Same as the Mac", then every input, with a check at the one in use, as in the footer's list.
+    fn microphones(&self) -> Retained<NSMenu> {
+        let menu = NSMenu::new(self.mtm());
+        menu.setAutoenablesItems(false);
+        let (names, chosen) = &*self.ivars().mics.borrow();
+        for (place, name) in std::iter::once("Same as the Mac").chain(names.iter().map(String::as_str)).enumerate() {
+            let entry = self.entry(name, sel!(micFromMenu:));
+            entry.setTag(place as isize);
+            entry.setState(if place == *chosen { NSControlStateValueOn } else { NSControlStateValueOff });
+            menu.addItem(&entry);
+            if place == 0 && !names.is_empty() {
+                menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+            }
+        }
+        menu
+    }
+
     /// A status item with a menu opens it on every click. To keep the left click for ourselves, the menu
     /// is attached only for the moment of a right click.
     fn show_menu(&self) {
         let item = &self.ivars().item;
         let menu = NSMenu::new(self.mtm());
-        for entry in [
-            Some(("Open SpeakUp", sel!(openFromMenu:))),
-            Some((if self.ivars().listening.get() { "Stop" } else { "Start talking" }, sel!(toggleFromMenu:))),
-            Some(("Copy last dictation", sel!(copyLastFromMenu:))),
-            None,
-            Some(("Quit SpeakUp", sel!(quitFromMenu:))),
-        ] {
-            match entry {
-                Some((title, action)) => {
-                    let entry = NSMenuItem::new(self.mtm());
-                    entry.setTitle(&NSString::from_str(title));
-                    // SAFETY: the target implements these selectors and outlives the menu.
-                    unsafe {
-                        entry.setAction(Some(action));
-                        entry.setTarget(Some(self));
-                    }
-                    menu.addItem(&entry);
-                }
-                None => menu.addItem(&NSMenuItem::separatorItem(self.mtm())),
-            }
-        }
+        menu.setAutoenablesItems(false);
+        let listening = self.ivars().listening.get();
+        menu.addItem(&self.entry("Open SpeakUp", sel!(openFromMenu:)));
+        menu.addItem(&self.entry(if listening { "Stop" } else { "Start talking" }, sel!(toggleFromMenu:)));
+        let copy = self.entry("Copy last dictation", sel!(copyLastFromMenu:));
+        copy.setEnabled(self.ivars().has_last.get());
+        menu.addItem(&copy);
+        let microphone = NSMenuItem::new(self.mtm());
+        microphone.setTitle(ns_string!("Microphone"));
+        microphone.setSubmenu(Some(&self.microphones()));
+        menu.addItem(&microphone);
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        menu.addItem(&self.entry("Quit SpeakUp", sel!(quitFromMenu:)));
         if let Some(seconds) = self.ivars().close_after.take() {
             // SAFETY: the mode string is a constant, and `cancelTracking` takes no argument.
             unsafe {
@@ -149,7 +182,14 @@ impl StatusItem {
     pub fn new(events: UnboundedSender<StatusEvent>) -> Option<Self> {
         let main_thread = MainThreadMarker::new()?;
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        let target = Target::alloc(main_thread).set_ivars(Ivars { events, item: item.clone(), listening: Cell::new(false), close_after: Cell::new(None) });
+        let target = Target::alloc(main_thread).set_ivars(Ivars {
+            events,
+            item: item.clone(),
+            listening: Cell::new(false),
+            has_last: Cell::new(false),
+            mics: RefCell::default(),
+            close_after: Cell::new(None),
+        });
         // SAFETY: the plain NSObject initializer.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
         let button = item.button(main_thread)?;
@@ -180,6 +220,14 @@ impl StatusItem {
         };
         button.setImage(image.as_deref());
         button.setToolTip(Some(label));
+    }
+
+    /// What the menu offers: whether there is a dictation to copy, the inputs by name, and the place of
+    /// the chosen one (0 is "Same as the Mac", then the inputs). It is built from this when it opens.
+    pub fn set_menu(&self, has_last: bool, mics: Vec<String>, chosen: usize) {
+        let ivars = self.target.ivars();
+        ivars.has_last.set(has_last);
+        *ivars.mics.borrow_mut() = (mics, chosen);
     }
 
     /// For tests: does what a left click does, without the mouse.

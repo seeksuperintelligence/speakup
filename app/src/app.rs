@@ -11,7 +11,7 @@ use crate::{
     window::{self, MainWindow},
     window_state,
 };
-use speakup_core::Settings;
+use speakup_core::{MicChoice, Settings};
 use futures::{StreamExt, channel::mpsc};
 use gpui::{
     ActivationPolicy, App, AppContext as _, Context, Entity, Global, KeyBinding, Menu, MenuItem, QuitMode, TaskExt as _,
@@ -199,10 +199,14 @@ impl Shell {
                 let done = this.update(cx, |this, cx| match event {
                     StatusEvent::Open => this.open_main(true, cx),
                     StatusEvent::ToggleRecording => toggle(cx),
-                    StatusEvent::CopyLast => {
-                        if let Some(id) = state::state(cx).read(cx).history.first().map(|entry| entry.id) {
-                            state::act(Command::Copy(id), cx);
-                        }
+                    StatusEvent::CopyLast => state::act(Command::CopyLast, cx),
+                    StatusEvent::Microphone(place) => {
+                        let mics = state::state(cx).read(cx).mics.clone();
+                        let mic = match place.checked_sub(1).and_then(|ix| mics.get(ix)) {
+                            Some(mic) => MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() },
+                            None => MicChoice::SameAsMac,
+                        };
+                        state::change(cx, |settings| settings.mic = mic);
                     }
                     StatusEvent::Quit => cx.quit(),
                 });
@@ -215,9 +219,16 @@ impl Shell {
 
         // The pill and the menu bar icon follow the state.
         cx.observe(&state::state(cx), |this, state, cx| {
-            let phase = state.read(cx).phase.clone();
+            let state = state.read(cx);
+            let phase = state.phase.clone();
             if let Some(status) = &this.status {
                 status.set_recording(phase.is_busy());
+                let chosen = match &state.settings.mic {
+                    MicChoice::SameAsMac => 0,
+                    MicChoice::Device { uid, .. } => state.mics.iter().position(|mic| &mic.uid == uid).map_or(0, |ix| ix + 1),
+                };
+                let names = state.mics.iter().map(|mic| mic.name.clone()).collect();
+                status.set_menu(!state.history.is_empty(), names, chosen);
             }
             if let Some(pill) = &mut this.pill
                 && let Err(error) = pill.follow(&phase, cx)
