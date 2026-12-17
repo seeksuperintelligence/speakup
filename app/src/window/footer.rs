@@ -10,6 +10,7 @@ use crate::{
 };
 use gpui::{App, IntoElement, SharedString, Stateful, Div, Window, div, prelude::*};
 use speakup_core::{MicChoice, Trigger};
+use std::time::Duration;
 
 pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = *cx.theme();
@@ -37,7 +38,9 @@ pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 .into_any_element(),
         }
     };
+    let undo = state.deleted.as_ref().is_some_and(|deleted| deleted.at.elapsed() < UNDO);
     div()
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -50,7 +53,25 @@ pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .text_color(theme.text_3)
         .child(div().flex().min_w_0().child(microphone))
         .child(div().flex().flex_none().child(key))
+        .when(undo, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(u(6.))
+                    .child("Deleted.")
+                    .child(
+                        link("undo", "Undo", None, &theme).on_click(|_, _, cx| state::act(Command::UndoDelete, cx)),
+                    ),
+            )
+        })
 }
+
+/// How long "Deleted. Undo" stays in the middle of the footer.
+pub const UNDO: Duration = Duration::from_secs(6);
 
 /// Goes to a page of the main window from the footer.
 fn go(section: Section, window: &mut Window, cx: &mut App) {

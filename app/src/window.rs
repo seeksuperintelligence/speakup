@@ -46,6 +46,8 @@ pub struct MainWindow {
     title_pressed: bool,
     /// Grows when a tab is chosen with the keyboard: a new spring starts at its target, so the highlight jumps.
     jumps: usize,
+    /// Takes "Deleted. Undo" away when its time is up.
+    undo_ends: Option<Task<()>>,
     saving: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -76,9 +78,19 @@ impl MainWindow {
             focus_handle,
             title_pressed: false,
             jumps: 0,
+            undo_ends: None,
             saving: None,
             _subs: vec![
-                cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
+                cx.observe(&state::state(cx), |this, state, cx| {
+                    let left = state.read(cx).deleted.as_ref().and_then(|deleted| footer::UNDO.checked_sub(deleted.at.elapsed()));
+                    if let Some(left) = left {
+                        this.undo_ends = Some(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(left).await;
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        }));
+                    }
+                    cx.notify();
+                }),
                 cx.observe_window_bounds(window, Self::remember_place),
                 // Follow the system when it switches between light and dark.
                 cx.observe_window_appearance(window, |_, window, cx| {

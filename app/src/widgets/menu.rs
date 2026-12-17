@@ -358,6 +358,8 @@ impl Popup {
         }
         let menu = div()
             .occlude()
+            // Its own colours, whatever the button sits in.
+            .text_color(theme.text)
             .rounded(u(RADIUS))
             .bg(theme.raised)
             .border_1()
@@ -439,5 +441,5 @@ pub fn meter(level: f32, on_accent: bool, theme: &Theme) -> impl IntoElement + u
         .h(u(4.))
         .rounded_full()
         .bg(track)
-        .child(div().h_full().rounded_full().bg(fill).w(u(28. * level.clamp(0., 1.))))
+        .when(level > 0.02, |el| el.child(div().h_full().rounded_full().bg(fill).w(u(28. * level.min(1.)))))
 }

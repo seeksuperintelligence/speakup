@@ -25,6 +25,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "shots/frame.rs"]
+mod frame;
 #[path = "shots/models.rs"]
 mod models;
 
@@ -186,6 +188,7 @@ fn main() {
     let scale = args.next().and_then(|scale| scale.parse().ok()).unwrap_or(2.);
     std::fs::create_dir_all(&folder).expect("could not make the folder");
     let mut studio = Studio::new(folder, filter, scale);
+    frame::draw(&mut studio);
     models::draw(&mut studio);
 
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
