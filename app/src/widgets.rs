@@ -336,7 +336,11 @@ impl RenderOnce for Progress {
         div()
             .id(self.id)
             .role(Role::ProgressIndicator)
-            .aria_numeric_value(self.fraction as f64 * 100.)
+            .aria_label("Download")
+            // With its range given, VoiceOver says "43 percent" rather than a bare number.
+            .aria_min_numeric_value(0.)
+            .aria_max_numeric_value(100.)
+            .aria_numeric_value((self.fraction as f64 * 100.).floor())
             .w_full()
             .h(u(4.))
             .rounded_full()
@@ -502,6 +506,8 @@ pub struct Segments {
     id: ElementId,
     choices: Vec<(SharedString, f32)>,
     selected: usize,
+    /// The name of the whole row, as the setting it belongs to says it.
+    label: Option<SharedString>,
     on_change: Option<std::rc::Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>>,
 }
 
@@ -511,8 +517,13 @@ impl Segments {
             id: id.into(),
             choices: choices.iter().map(|(label, width)| ((*label).into(), *width)).collect(),
             selected,
+            label: None,
             on_change: None,
         }
+    }
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
     /// Takes `cx.listener(|this, ix: &usize, window, cx| ..)`.
     pub fn on_change(mut self, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
@@ -529,6 +540,7 @@ impl RenderOnce for Segments {
         div()
             .id(self.id)
             .role(Role::RadioGroup)
+            .when_some(self.label, |el, label| el.aria_label(label))
             .relative()
             .flex()
             .flex_none()

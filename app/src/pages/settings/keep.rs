@@ -43,7 +43,7 @@ pub fn rows(ask: Option<Ask>, cx: &mut Context<SettingsPage>) -> Vec<AnyElement>
         }
         _ => setting(
             "Keep",
-            Segments::new("keep", &widths, selected).on_change(cx.listener(move |page, ix: &usize, _, cx| {
+            Segments::new("keep", &widths, selected).label("Keep").on_change(cx.listener(move |page, ix: &usize, _, cx| {
                 let choice = CHOICES[*ix].0;
                 if deletes(choice, state::state(cx).read(cx).history.len()) > 0 {
                     page.ask = Some(Ask::Keep(choice));

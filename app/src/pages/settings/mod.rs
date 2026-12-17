@@ -58,6 +58,7 @@ impl SettingsPage {
             setting(
                 "To talk",
                 Segments::new("trigger", &[("Hold", 58.), ("Press", 64.)], trigger as usize)
+                    .label("To talk")
                     .on_change(|ix, _, cx| state::change(cx, |s| s.trigger = [Trigger::Hold, Trigger::Press][*ix])),
             )
             .into_any_element(),
