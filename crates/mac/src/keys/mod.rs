@@ -31,7 +31,7 @@ use std::thread::JoinHandle;
 pub enum KeyEvent {
     /// The shortcut went down.
     Down,
-    /// The shortcut came up. Does not follow after `Interrupted`.
+    /// The shortcut came up, also after `Interrupted`.
     Up,
     /// Another key was pressed while a lone modifier is held: this was a normal shortcut, not talking.
     Interrupted,
@@ -198,16 +198,14 @@ impl Ear<'_> {
             self.lost.set(true);
         } else if let Some(tap) = self.tap.borrow().as_ref() {
             CGEvent::tap_enable(tap, true);
+            self.tell(self.machine.borrow_mut().lost_track());
         }
     }
 
     /// A release can be missed while a password field has the keyboard, or when the Mac goes to sleep.
     /// Then nobody would ever stop listening, so the keyboard itself is asked.
     fn check_release(&self) {
-        let mut machine = self.machine.borrow_mut();
-        if machine.held().is_some_and(|code| !is_down(code)) {
-            self.tell(machine.let_go());
-        }
+        self.tell(self.machine.borrow_mut().check(is_down));
     }
 }
 

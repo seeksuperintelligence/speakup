@@ -67,19 +67,41 @@ pub struct Machine {
 }
 
 impl Machine {
-    pub fn held(&self) -> Option<u16> {
-        self.held
-    }
-
     /// The shortcut is not down any more, and nobody told us.
     pub fn let_go(&mut self) -> Option<Output> {
         self.held.take().map(|_| Output::Up)
     }
 
+    /// Asks the keyboard itself for releases that never came: a password field had the keyboard, the Mac
+    /// slept, or macOS had switched the tap off. A spent key left behind would make the next press count
+    /// for nothing.
+    pub fn check(&mut self, is_down: impl Fn(u16) -> bool) -> Option<Output> {
+        if self.spent.is_some_and(|code| !is_down(code)) {
+            self.spent = None;
+            return Some(Output::Up);
+        }
+        if self.held.is_some_and(|code| !is_down(code)) { self.let_go() } else { None }
+    }
+
+    /// macOS had switched the tap off, so keys may have gone by unseen. A lone modifier that is still
+    /// held may have become Command-C meanwhile, so it no longer counts as talking.
+    pub fn lost_track(&mut self) -> Option<Output> {
+        self.interrupt()
+    }
+
+    /// The lone modifier that is held became part of another combination. Its release still says Up,
+    /// so a dictation that already has words does not stay open.
+    fn interrupt(&mut self) -> Option<Output> {
+        let held = self.held.filter(|held| modifier_bits(*held).is_some())?;
+        (self.held, self.spent) = (None, Some(held));
+        Some(Output::Interrupted)
+    }
+
     /// Returns true when the event must not reach any app.
     pub fn input(&mut self, wish: Wish, input: Input) -> (bool, Option<Output>) {
         match input.kind {
-            Kind::Click => (false, wish.busy.then_some(Output::UserClicked)),
+            // Command-click and Command-drag.
+            Kind::Click => (false, self.interrupt().or(wish.busy.then_some(Output::UserClicked))),
             Kind::Modifier => (false, if wish.recording { Some(Output::Record(input)) } else { self.modifier(wish, input) }),
             Kind::KeyDown { repeat } => self.key_down(wish, input, repeat),
             Kind::KeyUp => {
@@ -94,10 +116,14 @@ impl Machine {
         let down = modifier_is_down(input.code, input.flags);
         if !down && self.spent == Some(input.code) {
             self.spent = None;
-            return None;
+            return Some(Output::Up);
         }
         if !down && self.held == Some(input.code) {
             return self.let_go();
+        }
+        // Command-Shift-4, Command-Option-Esc, or the other Command: not talking.
+        if down && self.held.is_some_and(|held| held != input.code) {
+            return self.interrupt();
         }
         let fresh = self.held.is_none() && self.spent.is_none();
         if down && fresh && wish.alone && input.code == wish.code && only_modifier(input.code, input.flags) {
@@ -129,9 +155,8 @@ impl Machine {
             self.keep(code, true);
             return (true, Some(Output::Escape));
         }
-        if let Some(held) = self.held.filter(|held| modifier_bits(*held).is_some()) {
-            (self.held, self.spent) = (None, Some(held));
-            return (false, Some(Output::Interrupted));
+        if let Some(interrupted) = self.interrupt() {
+            return (false, Some(interrupted));
         }
         (false, wish.busy.then_some(Output::UserTyped))
     }
@@ -247,8 +272,10 @@ mod tests {
         assert_eq!(m.input(wish, modifier(61, 0x1_0000)), (false, Some(Output::Up)));
         assert_eq!(m.input(wish, modifier(61, OPTION)), (false, Some(Output::Down)));
         // The left one comes while the right one is held, and the right one goes first.
-        assert_eq!(m.input(wish, modifier(58, RIGHT_OPTION | 0x20)), (false, None));
+        // That is a combination of two Options, not talking.
+        assert_eq!(m.input(wish, modifier(58, RIGHT_OPTION | 0x20)), (false, Some(Output::Interrupted)));
         assert_eq!(m.input(wish, modifier(61, LEFT_OPTION)), (false, Some(Output::Up)));
+        assert_eq!(m.input(wish, modifier(58, 0)), (false, None));
     }
 
     #[test]
@@ -258,11 +285,98 @@ mod tests {
         assert_eq!(m.input(wish, down(14, RIGHT_OPTION)), (false, Some(Output::Interrupted)));
         assert_eq!(m.input(wish, up(14, RIGHT_OPTION)), (false, None));
         assert_eq!(m.input(wish, down(15, RIGHT_OPTION)), (false, None));
-        assert_eq!(m.input(wish, modifier(61, 0)), (false, None));
+        assert_eq!(m.input(wish, modifier(61, 0)), (false, Some(Output::Up)));
         assert_eq!(m.input(wish, modifier(61, RIGHT_OPTION)), (false, Some(Output::Down)));
         // Command first, then Option: a normal combination from the start.
         let mut m = Machine::default();
         assert_eq!(m.input(wish, modifier(61, RIGHT_OPTION | COMMAND | 0x8)), (false, None));
+    }
+
+    const LEFT_COMMAND: u64 = COMMAND | 0x8;
+    const C: u16 = 8;
+
+    fn left_command() -> Wish {
+        Wish::new(&Shortcut::modifier(55).unwrap())
+    }
+
+    /// Feeds the events in and checks that no app lost a single one of them.
+    fn play(m: &mut Machine, wish: Wish, inputs: &[Input]) -> Vec<Output> {
+        inputs
+            .iter()
+            .filter_map(|input| {
+                let (keep, output) = m.input(wish, *input);
+                assert!(!keep, "{input:?} was kept from the apps");
+                output
+            })
+            .collect()
+    }
+
+    #[test]
+    fn command_shortcuts_pass_through_left_command() {
+        use Output::{Down, Interrupted, Up};
+        let click = Input { kind: Kind::Click, code: 0, flags: LEFT_COMMAND };
+        let cases: [(&str, Vec<Input>); 7] = [
+            ("Command-C", vec![modifier(55, LEFT_COMMAND), down(C, LEFT_COMMAND), up(C, LEFT_COMMAND), modifier(55, 0)]),
+            ("Command-Tab twice", vec![modifier(55, LEFT_COMMAND), down(48, LEFT_COMMAND), up(48, LEFT_COMMAND), down(48, LEFT_COMMAND), up(48, LEFT_COMMAND), modifier(55, 0)]),
+            // Shift goes down before the 4, which the Mac may keep for itself.
+            ("Command-Shift-4", vec![modifier(55, LEFT_COMMAND), modifier(56, LEFT_COMMAND | SHIFT | 0x2), modifier(56, LEFT_COMMAND), modifier(55, 0)]),
+            ("Command-click", vec![modifier(55, LEFT_COMMAND), click, modifier(55, 0)]),
+            ("Command-drag", vec![modifier(55, LEFT_COMMAND), click, click, modifier(55, 0)]),
+            ("both Commands", vec![modifier(55, LEFT_COMMAND), modifier(54, LEFT_COMMAND | 0x10), modifier(54, LEFT_COMMAND), modifier(55, 0)]),
+            ("Command-Option-Esc", vec![modifier(55, LEFT_COMMAND), modifier(58, LEFT_COMMAND | LEFT_OPTION), down(ESCAPE, LEFT_COMMAND | LEFT_OPTION), up(ESCAPE, LEFT_COMMAND | LEFT_OPTION), modifier(58, LEFT_COMMAND), modifier(55, 0)]),
+        ];
+        for busy in [false, true] {
+            let wish = Wish { busy, ..left_command() };
+            for (name, inputs) in &cases {
+                let mut m = Machine::default();
+                let heard: Vec<_> = play(&mut m, wish, inputs).into_iter().filter(|o| !matches!(o, Output::UserTyped | Output::UserClicked)).collect();
+                assert_eq!(heard, [Down, Interrupted, Up], "{name}, busy {busy}");
+                // Nothing is left over: the next hold talks again.
+                assert_eq!(play(&mut m, wish, &[modifier(55, LEFT_COMMAND), modifier(55, 0)]), [Down, Up], "{name}");
+            }
+        }
+        // The right Command first, then the left one: never alone.
+        let mut m = Machine::default();
+        assert!(play(&mut m, left_command(), &[modifier(54, COMMAND | 0x10), modifier(55, COMMAND | 0x18), modifier(55, COMMAND | 0x10), modifier(54, 0)]).is_empty());
+    }
+
+    #[test]
+    fn missed_releases_are_found_by_asking_the_keyboard() {
+        let wish = left_command();
+        // Held through sleep or the lock screen.
+        let mut m = Machine::default();
+        m.input(wish, modifier(55, LEFT_COMMAND));
+        assert_eq!(m.check(|_| true), None);
+        assert_eq!(m.check(|_| false), Some(Output::Up));
+        assert_eq!(m.check(|_| false), None);
+        assert_eq!(m.input(wish, modifier(55, LEFT_COMMAND)), (false, Some(Output::Down)));
+        // Command-C, and the release of Command was missed: the next press must still talk.
+        let mut m = Machine::default();
+        m.input(wish, modifier(55, LEFT_COMMAND));
+        m.input(wish, down(C, LEFT_COMMAND));
+        assert_eq!(m.check(|_| false), Some(Output::Up));
+        assert_eq!(m.input(wish, modifier(55, LEFT_COMMAND)), (false, Some(Output::Down)));
+    }
+
+    #[test]
+    fn a_tap_switched_off_and_on_again() {
+        let wish = left_command();
+        let mut m = Machine::default();
+        assert_eq!(m.lost_track(), None);
+        m.input(wish, modifier(55, LEFT_COMMAND));
+        // Command-C may have gone by while the tap was off.
+        assert_eq!(m.lost_track(), Some(Output::Interrupted));
+        assert_eq!(m.input(wish, down(C, LEFT_COMMAND)), (false, None));
+        assert_eq!(m.input(wish, modifier(55, 0)), (false, Some(Output::Up)));
+        assert_eq!(m.input(wish, modifier(55, LEFT_COMMAND)), (false, Some(Output::Down)));
+    }
+
+    #[test]
+    fn the_globe_key_with_others() {
+        let (mut m, wish) = (Machine::default(), Wish::new(&Shortcut::modifier(63).unwrap()));
+        // Fn and an arrow is Page Up; Fn and Control is another combination.
+        assert_eq!(play(&mut m, wish, &[modifier(63, FN), down(126, FN), up(126, FN), modifier(63, 0)]), [Output::Down, Output::Interrupted, Output::Up]);
+        assert_eq!(play(&mut m, wish, &[modifier(63, FN), modifier(59, FN | CONTROL | 0x1), modifier(59, FN), modifier(63, 0)]), [Output::Down, Output::Interrupted, Output::Up]);
     }
 
     #[test]
