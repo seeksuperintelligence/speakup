@@ -447,6 +447,9 @@ impl Live {
         }
         if live && let (Some(Where::Field(_)), Some(typist)) = (&take.place, &take.typist) {
             typist.set(&so_far);
+            // How long the letters take to arrive, measured by a rehearsal. The length only, never the words.
+            #[cfg(feature = "rehearsal")]
+            log::info!("handed over {} letters", so_far.trim_start().chars().count());
         }
         take.note_down();
         if !take.ending {
@@ -507,6 +510,8 @@ impl Live {
         match place {
             Where::Field(_) => {
                 if let Some(typist) = self.take(id).and_then(|take| take.typist.take()) {
+                    #[cfg(feature = "rehearsal")]
+                    log::info!("handed over {} letters", typed.trim_start().chars().count());
                     self.reports.after(move || Happened::Typed(id, typist.finish(&typed)));
                 }
             }
