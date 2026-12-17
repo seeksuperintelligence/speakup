@@ -63,6 +63,9 @@ pub struct Flow {
     deadlines: Vec<(usize, Instant)>,
     next: Option<Instant>,
     word_open: bool,
+    /// The open word has more than punctuation. Punctuation that the engine adds to a word a moment later is
+    /// not a word of its own, and a light behind a lone comma looks like a smudge.
+    word_letters: bool,
     /// The last word is complete and is measured then.
     word_close: Option<Instant>,
 }
@@ -82,6 +85,7 @@ impl Default for Flow {
             deadlines: vec![],
             next: None,
             word_open: false,
+            word_letters: false,
             word_close: None,
         }
     }
@@ -136,6 +140,10 @@ impl Flow {
         &text[same..]
     }
 
+    fn end_word(&mut self, desk: &mut impl Desk) {
+        if self.word_letters { desk.word_ends() } else { desk.word_dropped() }
+    }
+
     fn drop_word(&mut self, desk: &mut impl Desk) {
         if self.word_open || self.word_close.is_some() {
             desk.word_dropped();
@@ -158,7 +166,7 @@ impl Flow {
             return match self.word_close {
                 Some(at) if at > now => Step::Until(at),
                 Some(_) => {
-                    desk.word_ends();
+                    self.end_word(desk);
                     self.word_close = None;
                     Step::Done
                 }
@@ -217,12 +225,13 @@ impl Flow {
             if !text.is_empty() {
                 let space = text.chars().all(char::is_whitespace);
                 if at_once == 1 && space && self.word_open {
-                    desk.word_ends();
+                    self.end_word(desk);
                     self.word_open = false;
                 } else if at_once == 1 && !space && !self.word_open {
                     desk.word_starts();
-                    self.word_open = true;
+                    (self.word_open, self.word_letters) = (true, false);
                 }
+                self.word_letters |= text.chars().any(|c| !c.is_whitespace() && !is_mark(c));
                 desk.put(&text);
             }
             self.done += letter.len();
@@ -241,6 +250,11 @@ impl Flow {
         }
         Step::Done
     }
+}
+
+/// Punctuation, which only ever goes with a word.
+fn is_mark(c: char) -> bool {
+    c.is_ascii_punctuation() || "…“”‘’«»¿¡–—·".contains(c)
 }
 
 #[cfg(test)]
@@ -417,6 +431,15 @@ mod tests {
         // A word ends right before the space after it, and starts right before its first letter.
         let order: Vec<_> = desk.log.iter().map(|(_, e)| e.as_str()).take(8).collect();
         assert_eq!(order, ["<", "H", "e", "l", "l", "o", ">", " "]);
+    }
+
+    #[test]
+    fn a_mark_that_comes_late_is_no_word_of_its_own() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        drive(&mut flow, &mut desk, &[(0, "Hello"), (500, "Hello,"), (700, "Hello, “so”")], None, 2000);
+        assert_eq!(desk.field, "Hello, “so”");
+        let words: String = desk.log.iter().filter(|(_, e)| ["<", ">", "x"].contains(&e.as_str())).map(|(_, e)| e.as_str()).collect();
+        assert_eq!(words, "<><x<>");
     }
 
     #[test]
