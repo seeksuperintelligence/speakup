@@ -10,7 +10,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, BoxShadow, ClickEvent, Context, Div, FontWeight, HighlightStyle, Hsla, IntoElement, KeyDownEvent, Role, SharedString, Stateful,
-    StyledText, div, point, prelude::*, px, rgb,
+    StyledText, div, point, prelude::*, px, relative, rgb,
 };
 
 /// The large card on top: name, sentence, the link and the tag; under a line, three cells.
@@ -21,8 +21,10 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
     let line = shown.note.clone().unwrap_or_else(|| info.about.into());
     let bar = matches!(doing, Doing::Loading | Doing::Paused | Doing::Checking).then(|| bar(&shown, &theme));
     let cell = |value: String, name: &'static str, first: bool| {
+        // A third each, with the line and the room after it inside the third, like the design's grid.
         div()
-            .flex_1()
+            .flex_none()
+            .w(relative(1. / 3.))
             .min_w_0()
             .when(!first, |el| el.border_l_1().border_color(theme.panel_border).pl(u(18.)))
             .child(div().text_size(u(17.)).line_height(u(24.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).truncate().child(value))
