@@ -330,10 +330,55 @@ fn history(studio: &mut Studio) {
         studio.click(any, at(390., 552.));
         studio.shot(any, &name("empty"));
     }
+    many(studio);
     for (size, zoom, name) in [((720., 480.), 1., "history-small"), ((780., 580.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
         studio.set(|state| state.settings.zoom = zoom);
         let window = studio.window(Theme::dark(), size);
         studio.go(window, Section::History);
         studio.shot(window.into(), name);
     }
+}
+
+/// Five thousand entries: how long one frame takes while moving, searching and scrolling.
+fn many(studio: &mut Studio) {
+    studio.set(|state| {
+        let some = state.history.clone();
+        state.history = (0..5000)
+            .map(|ix| {
+                let entry = &some[ix % some.len()];
+                speakup_core::Entry { id: 9000 - ix as u64, at: entry.at - ix as i64 * 2500, text: format!("{} Number {ix}.", entry.text), ..entry.clone() }
+            })
+            .collect();
+    });
+    let started = Instant::now();
+    let window = studio.window(Theme::dark(), DEFAULT_SIZE);
+    let any: AnyWindowHandle = window.into();
+    studio.go(window, Section::History);
+    println!("5000 entries: opened in {:?}", started.elapsed());
+    let time = |studio: &mut Studio, what: &str, key: &'static str| {
+        let mut times: Vec<Duration> = (0..20)
+            .map(|_| {
+                let started = Instant::now();
+                let key = Keystroke::parse(key).expect("not a key");
+                studio.cx.update_window(any, |_, window, cx| {
+                    window.dispatch_keystroke(key, cx);
+                    window.draw(cx).clear(cx);
+                }).ok();
+                studio.cx.run_until_parked();
+                started.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!("5000 entries: {what} {:?}, slowest {:?}", times[10], times[19]);
+    };
+    time(studio, "arrow", "down");
+    time(studio, "page", "pagedown");
+    time(studio, "delete", "backspace");
+    studio.shot(any, "history-many-scrolled");
+    time(studio, "end and back", "end");
+    studio.shot(any, "history-many-end");
+    studio.keys(any, &["cmd-f"]);
+    time(studio, "search", "e");
+    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "4", "9", "9", "6"]);
+    studio.shot(any, "history-many-search");
 }

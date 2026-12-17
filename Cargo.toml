@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 speakup-core = { path = "crates/core" }
+speakup-text = { path = "crates/text" }
 anyhow = "1"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }

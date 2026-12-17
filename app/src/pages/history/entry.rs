@@ -11,6 +11,7 @@ use gpui::{
     SharedString, StrikethroughStyle, StyledText, Window, canvas, div, ease_out_quint, fill, point, prelude::*, px, size,
 };
 use speakup_core::Entry;
+use speakup_text::{Mark, MarkKind, marks};
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// How strong the rows are that would go.
@@ -95,14 +96,15 @@ impl HistoryPage {
             .when(pointing, |el| el.group_hover("entry", |style| style.opacity(1.)))
             .when(copied, |el| el.opacity(1.))
             .child(
-                // As wide as "Copied", so that its neighbours stay where they are.
+                // A fixed width, so that nothing moves when the word gets bolder or longer.
                 action("copy", if copied { Icon::Check } else { Icon::Copy }, if copied { "Copied" } else { "Copy" }, copied, cx)
-                    .min_w(u(64.))
+                    .w(u(64.))
                     .on_click(cx.listener(move |this, _, _, cx| this.copy(id, cx))),
             )
             .when(has_heard, |el| {
                 el.child(
                     action("heard", Icon::Ear, "What was heard", heard, cx)
+                        .w(u(129.))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_heard(id, cx))),
                 )
             })
@@ -166,28 +168,16 @@ fn action(id: &'static str, picture: Icon, label: &'static str, on: bool, cx: &A
 
 // ------------------------------------------------------------------------------------ what was heard
 
-#[allow(dead_code)] // until the text crate is here
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
-    Same,
-    Removed,
-    Added,
-}
-
-fn marks(heard: &str, _typed: &str) -> Vec<(String, Kind)> {
-    vec![(heard.to_string(), Kind::Same)]
-}
-
 /// The removed words struck through where they were, and what was added in colour.
-fn what_was_heard(pieces: &[(String, Kind)], removed: Hsla, added: Hsla) -> StyledText {
+fn what_was_heard(pieces: &[Mark], removed: Hsla, added: Hsla) -> StyledText {
     let mut text = String::new();
     let mut styles: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
-    for (piece, kind) in pieces {
+    for Mark { text: piece, kind } in pieces {
         let start = text.len();
         text.push_str(piece);
         let style = match kind {
-            Kind::Same => continue,
-            Kind::Removed => {
+            MarkKind::Same => continue,
+            MarkKind::Removed => {
                 // The line goes through the words, not through the space around them.
                 let (from, to) = (piece.len() - piece.trim_start().len(), piece.trim_end().len());
                 if from < to {
@@ -196,7 +186,7 @@ fn what_was_heard(pieces: &[(String, Kind)], removed: Hsla, added: Hsla) -> Styl
                 }
                 continue;
             }
-            Kind::Added => HighlightStyle { color: Some(added), ..Default::default() },
+            MarkKind::Added => HighlightStyle { color: Some(added), ..Default::default() },
         };
         styles.push((start..text.len(), style));
     }

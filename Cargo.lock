@@ -4759,6 +4759,7 @@ dependencies = [
  "serde",
  "serde_json",
  "speakup-core",
+ "speakup-text",
  "unicode-segmentation",
 ]
 

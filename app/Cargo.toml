@@ -17,6 +17,7 @@ required-features = ["shots"]
 
 [dependencies]
 speakup-core = { workspace = true }
+speakup-text = { workspace = true }
 
 # Exact pins: every 0.x release of GPUI breaks something.
 # default-features = false leaves out the Linux and Windows parts.
