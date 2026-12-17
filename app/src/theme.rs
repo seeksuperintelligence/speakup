@@ -1,25 +1,27 @@
 //! Colours and sizes, kept in a GPUI global so every view can read them with `cx.theme()`.
 //!
-//! One typeface everywhere, SF Pro: 15/20 for everything, 13/18 for group labels, 14 for tabs.
-//! The window is `window_bg` with a top bar; the content sits in boxes (`widgets::surface`) right on it.
+//! One typeface everywhere, SF Pro: 15/20 for everything, 13/18 for group labels, 20/26 for page titles.
+//! The window is a sidebar on `window_bg` and one panel; the content sits in boxes (`widgets::surface`).
 
 use gpui::{App, FontWeight, Global, Hsla, Rems, WindowAppearance, rems, rgb, rgba};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub dark: bool,
-    /// The window itself, behind the boxes.
+    /// The window itself, behind the sidebar and around the panel.
     pub window_bg: Hsla,
-    /// The gap inside the keyboard focus ring.
+    /// Behind the page: the main panel.
     pub bg: Hsla,
+    /// The panel's 1 px edge.
+    pub panel_border: Hsla,
     /// A box (`widgets::surface`), its 1 px edge and the highlight along its top.
     pub surface: Hsla,
     pub surface_border: Hsla,
     pub highlight: Hsla,
-    /// The chosen tab, and its edge.
+    /// The chosen item of the sidebar, and its edge.
     pub nav: Hsla,
     pub nav_border: Hsla,
-    /// Quiet squares and sunken tracks.
+    /// The icon square in the sidebar's bottom box.
     pub well: Hsla,
     /// Popups and tooltips.
     pub raised: Hsla,
@@ -63,7 +65,8 @@ impl Theme {
         Self {
             dark: true,
             window_bg: rgb(0x111113).into(),
-            bg: rgb(0x111113).into(),
+            bg: rgb(0x161618).into(),
+            panel_border: rgba(0xffffff12).into(),
             surface: rgb(0x1b1b1e).into(),
             surface_border: rgba(0xffffff14).into(),
             highlight: rgba(0xffffff0a).into(),
@@ -97,7 +100,8 @@ impl Theme {
         Self {
             dark: false,
             window_bg: rgb(0xececef).into(),
-            bg: rgb(0xececef).into(),
+            bg: rgb(0xf7f7f8).into(),
+            panel_border: rgba(0x00000012).into(),
             surface: rgb(0xffffff).into(),
             surface_border: rgba(0x00000014).into(),
             highlight: rgba(0xffffff00).into(),
@@ -165,19 +169,24 @@ pub const FONT: &str = ".SystemUIFont";
 /// The size of the window at scale 1, and the smallest it may get.
 pub const WINDOW: (f32, f32) = (900., 640.);
 pub const WINDOW_MIN: (f32, f32) = (760., 540.);
-/// The top bar: the traffic lights, the three tabs in the window's centre and the microphone chip.
-/// The whole bar moves the window. The traffic lights sit in its middle.
-pub const TOP: f32 = 56.;
-/// The room between the boxes and the window's left, right and bottom edges: on every page the boxes
-/// end on the same two lines.
-pub const EDGE: f32 = 16.;
-/// Between two boxes.
-pub const GAP: f32 = 12.;
-/// A tab: its height, the room at its sides, the gap between two, its corner.
-pub const TAB: f32 = 30.;
-pub const TAB_SIDE: f32 = 14.;
-pub const TAB_GAP: f32 = 2.;
-pub const TAB_RADIUS: f32 = 8.;
+/// The sidebar: its width, the room at its sides, and where its first item starts. The traffic lights
+/// sit in the middle of the first `TOP`.
+pub const SIDEBAR: f32 = 208.;
+pub const SIDEBAR_SIDE: f32 = 12.;
+pub const NAV_TOP: f32 = 56.;
+pub const TOP: f32 = 52.;
+/// An item of the sidebar, and the room between two.
+pub const NAV_ITEM: f32 = 36.;
+pub const NAV_GAP: f32 = 2.;
+/// The main panel: its distance from the window's top, right and bottom edges, its corner, and the room
+/// inside it at the sides and at the top.
+pub const PANEL_INSET: f32 = 8.;
+pub const PANEL_RADIUS: f32 = 12.;
+pub const PANEL_SIDE: f32 = 24.;
+pub const PANEL_TOP: f32 = 22.;
+/// The page title's line, and the room under it.
+pub const TITLE: f32 = 26.;
+pub const TITLE_BELOW: f32 = 18.;
 /// The corner of a box (`widgets::surface`).
 pub const BOX_RADIUS: f32 = 14.;
 /// A setting in a box: label left, control right.

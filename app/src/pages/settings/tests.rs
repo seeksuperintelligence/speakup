@@ -69,7 +69,7 @@ fn microphones_are_open_only_while_the_list_is_seen(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(watched(&asked), [true]);
 
-    window.update(cx, |main, window, cx| main.go(Section::Home, window, cx)).unwrap();
+    window.update(cx, |main, window, cx| main.go(Section::Models, window, cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(watched(&asked), [true, false], "another page");
 
@@ -99,7 +99,7 @@ fn leaving_the_page_gives_the_keys_back(cx: &mut TestAppContext) {
     let (window, asked) = page(cx);
     cx.update(|cx| state::act(Command::RecordShortcut, cx));
     cx.run_until_parked();
-    window.update(cx, |main, window, cx| main.go(Section::Home, window, cx)).unwrap();
+    window.update(cx, |main, window, cx| main.go(Section::Models, window, cx)).unwrap();
     cx.run_until_parked();
     assert!(asked.borrow().contains(&Command::StopRecordingShortcut));
     cx.update(|cx| assert_eq!(state::state(cx).read(cx).recorder, Recorder::Off));

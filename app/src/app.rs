@@ -21,7 +21,7 @@ use gpui::{
 actions!(
     speakup,
     [
-        Quit, Hide, CloseWindow, Minimize, OpenWindow, GoHome, GoHistory, GoSettings, Find, FocusNext,
+        Quit, Hide, CloseWindow, Minimize, OpenWindow, GoModels, GoHistory, GoSettings, Find, FocusNext,
         FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording, ShowModelsInFinder, About,
     ]
 );
@@ -124,7 +124,7 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
-        KeyBinding::new("cmd-1", GoHome, None),
+        KeyBinding::new("cmd-1", GoModels, None),
         KeyBinding::new("cmd-2", GoHistory, None),
         KeyBinding::new("cmd-3", GoSettings, None),
         KeyBinding::new("cmd-,", GoSettings, None),

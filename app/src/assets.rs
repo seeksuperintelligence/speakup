@@ -24,7 +24,7 @@ macro_rules! icons {
 }
 
 icons! {
-    Models = "models",
+    Models = "models", History = "history", Settings = "settings",
     Mic = "mic", MicOff = "mic-off", Type = "type",
     ArrowOut = "arrow-out", Check = "check", Close = "close", Copy = "copy", Ear = "ear",
     Pause = "pause", Resume = "resume", Search = "search", Trash = "trash", UpDown = "up-down",

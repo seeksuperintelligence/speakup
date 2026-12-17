@@ -199,7 +199,7 @@ fn main() {
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
         let window = studio.window(theme, DEFAULT_SIZE);
         studio.set(|_| {});
-        for (section, name) in [(Section::Home, "models"), (Section::History, "history"), (Section::Settings, "settings")] {
+        for (section, name) in [(Section::Models, "models"), (Section::History, "history"), (Section::Settings, "settings")] {
             studio.go(window, section);
             studio.shot(window.into(), &format!("{look}-{name}"));
         }

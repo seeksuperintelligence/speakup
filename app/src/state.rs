@@ -73,7 +73,7 @@ impl Deleted {
     /// Undo brings back both, and the Keep history setting from before the first.
     pub fn put_aside(deleted: &mut Option<Deleted>, entries: Vec<Entry>, keep: Option<Keep>) {
         match deleted {
-            Some(pending) if pending.at.elapsed() < crate::window::UNDO => {
+            Some(pending) if pending.at.elapsed() < crate::window::side::UNDO => {
                 pending.entries.extend(entries);
                 pending.keep = pending.keep.or(keep);
                 pending.at = Instant::now();
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(deleted.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(deleted.keep, Some(Keep::Everything), "the setting from before the first lowering comes back");
 
-        let mut old = Some(Deleted { entries: vec![entry(1)], at: Instant::now() - crate::window::UNDO, keep: None });
+        let mut old = Some(Deleted { entries: vec![entry(1)], at: Instant::now() - crate::window::side::UNDO, keep: None });
         Deleted::put_aside(&mut old, vec![entry(2)], None);
         assert_eq!(old.unwrap().entries.len(), 1, "what can no longer be undone is not brought back later");
     }

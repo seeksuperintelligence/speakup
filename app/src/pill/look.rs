@@ -50,7 +50,7 @@ impl Button {
     pub fn press(self, cx: &mut App) {
         match self {
             Button::ChooseMicrophone => open(Section::Settings, cx),
-            Button::GetModel | Button::ChooseModel => open(Section::Home, cx),
+            Button::GetModel | Button::ChooseModel => open(Section::Models, cx),
             Button::AllowMicrophone => state::act(Command::AllowMicrophone, cx),
             Button::AllowTyping => state::act(Command::AllowAccessibility, cx),
         }
