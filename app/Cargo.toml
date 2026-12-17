@@ -1,5 +1,45 @@
 [package]
 name = "speakup"
+description = "Talk, and it types. Everything stays on this Mac."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "speakup"
+
+[features]
+# Draws every screen with the real renderer into PNG files, without opening a window:
+#   cargo run --target-dir target/shots --features shots --bin shots -- <folder>
+shots = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_apple", "dep:image"]
+
+[[bin]]
+name = "shots"
+required-features = ["shots"]
+
+[dependencies]
+speakup-core = { workspace = true }
+
+# Exact pins: every 0.x release of GPUI breaks something.
+# default-features = false leaves out the Linux and Windows parts.
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+# runtime_shaders compiles the Metal shaders at start, so Xcode's "metal" compiler is not needed.
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+gpui_platform_apple = { version = "=0.3.0", default-features = false, features = ["font-kit"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+anyhow = { workspace = true }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+unicode-segmentation = "1"
+
+# Everything AppKit that GPUI does not offer. The same versions GPUI uses, so nothing is built twice.
+raw-window-handle = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSThread", "NSArray", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "objc2-core-foundation",
+    "NSApplication", "NSButton", "NSCell", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSImage",
+    "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen",
+    "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWorkspace",
+] }
