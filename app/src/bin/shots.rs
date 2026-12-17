@@ -27,6 +27,8 @@ use std::{
 
 #[path = "shots/frame.rs"]
 mod frame;
+#[path = "shots/history.rs"]
+mod history;
 #[path = "shots/models.rs"]
 mod models;
 
@@ -201,7 +203,7 @@ fn main() {
         }
     }
 
-    history(&mut studio);
+    history::draw(&mut studio);
     settings(&mut studio);
     pills(&mut studio);
 }
@@ -290,104 +292,3 @@ fn settings(studio: &mut Studio) {
     }
 }
 
-/// Every state of the History page. Positions are for the default window size.
-fn history(studio: &mut Studio) {
-    if !studio.filter.is_empty() && !studio.filter.contains("history") {
-        return;
-    }
-    let at = |x: f32, y: f32| gpui::point(px(x), px(y));
-    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
-        studio.set(|_| {});
-        let window = studio.window(theme, DEFAULT_SIZE);
-        let any: AnyWindowHandle = window.into();
-        let name = |state: &str| format!("history-{look}-{state}");
-        studio.go(window, Section::History);
-
-        studio.pointer(any, at(500., 110.));
-        studio.settle();
-        studio.shot(any, &name("pointer"));
-        studio.click(any, at(380., 138.));
-        studio.shot(any, &name("copied"));
-        studio.click(any, at(490., 138.));
-        studio.shot(any, &name("heard"));
-        studio.click(any, at(490., 138.));
-        studio.pointer(any, at(60., 400.));
-
-        studio.keys(any, &["down", "down", "down"]);
-        studio.shot(any, &name("keys"));
-        studio.keys(any, &["backspace"]);
-        studio.shot(any, &name("deleted"));
-        studio.keys(any, &["cmd-z"]);
-        studio.shot(any, &name("undone"));
-
-        studio.keys(any, &["cmd-f", "t", "h", "e", "space", "n", "o"]);
-        studio.shot(any, &name("search"));
-        studio.keys(any, &["x", "y"]);
-        studio.shot(any, &name("nothing-found"));
-        studio.keys(any, &["escape", "escape"]);
-
-        studio.set(|state| {
-            let entries = state.history.clone();
-            state.history = (0..38).map(|ix| speakup_core::Entry { id: 100 - ix as u64, at: entries[0].at - ix * 9000, ..entries[ix as usize % entries.len()].clone() }).collect();
-        });
-        studio.click(any, at(390., 552.));
-        studio.shot(any, &name("fewer"));
-        studio.click(any, at(390., 552.));
-        studio.shot(any, &name("fewer-done"));
-        studio.click(any, at(740., 552.));
-        studio.shot(any, &name("delete-all"));
-        studio.click(any, at(390., 552.));
-        studio.shot(any, &name("empty"));
-    }
-    many(studio);
-    for (size, zoom, name) in [((640., 480.), 1., "history-small"), ((720., 560.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
-        studio.set(|state| state.settings.zoom = Some(zoom));
-        let window = studio.window(Theme::dark(), size);
-        studio.go(window, Section::History);
-        studio.shot(window.into(), name);
-    }
-}
-
-/// Five thousand entries: how long one frame takes while moving, searching and scrolling.
-fn many(studio: &mut Studio) {
-    studio.set(|state| {
-        let some = state.history.clone();
-        state.history = (0..5000)
-            .map(|ix| {
-                let entry = &some[ix % some.len()];
-                speakup_core::Entry { id: 9000 - ix as u64, at: entry.at - ix as i64 * 2500, text: format!("{} Number {ix}.", entry.text), ..entry.clone() }
-            })
-            .collect();
-    });
-    let started = Instant::now();
-    let window = studio.window(Theme::dark(), DEFAULT_SIZE);
-    let any: AnyWindowHandle = window.into();
-    studio.go(window, Section::History);
-    println!("5000 entries: opened in {:?}", started.elapsed());
-    let time = |studio: &mut Studio, what: &str, key: &'static str| {
-        let mut times: Vec<Duration> = (0..20)
-            .map(|_| {
-                let started = Instant::now();
-                let key = Keystroke::parse(key).expect("not a key");
-                studio.cx.update_window(any, |_, window, cx| {
-                    window.dispatch_keystroke(key, cx);
-                    window.draw(cx).clear(cx);
-                }).ok();
-                studio.cx.run_until_parked();
-                started.elapsed()
-            })
-            .collect();
-        times.sort();
-        println!("5000 entries: {what} {:?}, slowest {:?}", times[10], times[19]);
-    };
-    time(studio, "arrow", "down");
-    time(studio, "page", "pagedown");
-    time(studio, "delete", "backspace");
-    studio.shot(any, "history-many-scrolled");
-    time(studio, "end and back", "end");
-    studio.shot(any, "history-many-end");
-    studio.keys(any, &["cmd-f"]);
-    time(studio, "search", "e");
-    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "4", "9", "9", "4"]);
-    studio.shot(any, "history-many-search");
-}
