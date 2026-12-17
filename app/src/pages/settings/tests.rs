@@ -59,13 +59,21 @@ fn watched(asked: &Asked) -> Vec<bool> {
 #[gpui::test]
 fn microphones_are_open_only_while_the_list_is_seen(cx: &mut TestAppContext) {
     let (window, asked) = page(cx);
+    assert!(watched(&asked).is_empty(), "the list is closed");
+    window
+        .update(cx, |main, window, cx| {
+            let mics = main.settings.read(cx).mics.clone();
+            mics.update(cx, |list, cx| list.toggle(window, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
     assert_eq!(watched(&asked), [true]);
 
     window.update(cx, |main, window, cx| main.go(Section::Models, window, cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(watched(&asked), [true, false], "another page");
 
-    window.update(cx, |main, window, cx| super::show_microphones(main, window, cx)).unwrap();
+    window.update(cx, |main, window, cx| main.go(Section::Settings, window, cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(watched(&asked), [true, false, true], "back again");
 

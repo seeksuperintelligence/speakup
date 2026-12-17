@@ -1,17 +1,23 @@
-//! "My words": names that must be spelled right, and what to write for something that was said.
+//! "My words": names that must be spelled right, and what to write for something that was said. The row
+//! shows how many there are, and opens the editor in place below it.
 
-use super::LINE;
+use super::value;
 use crate::{
-    state,
     assets::Icon,
+    pages::setting,
+    state,
     text_input::{Changed, TextInput},
     theme::{ActiveTheme, RADIUS, u},
-    widgets::{Button, ButtonKind},
+    widgets::{Button, ButtonKind, focus_ring},
 };
-use gpui::{App, Context, Div, Entity, Focusable, IntoElement, Render, Subscription, Window, div, prelude::*};
+use gpui::{App, Context, Div, Entity, Focusable, IntoElement, Render, Role, SharedString, Subscription, Window, div, prelude::*};
 use speakup_core::{Replacement, Settings};
 
+/// A line with a text field in it.
+const LINE: f32 = 40.;
+
 pub struct WordsEditor {
+    open: bool,
     word: Entity<TextInput>,
     said: Entity<TextInput>,
     write: Entity<TextInput>,
@@ -30,7 +36,7 @@ impl WordsEditor {
             cx.subscribe(&write, |_, _, _: &Changed, cx| cx.notify()),
             cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
         ];
-        Self { word, said, write, _subs }
+        Self { open: false, word, said, write, _subs }
     }
 
     fn add_word(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -107,6 +113,33 @@ impl Render for WordsEditor {
         let adding_word = !self.word.read(cx).text().trim().is_empty();
         let adding_pair = !self.said.read(cx).text().is_empty() || !self.write.read(cx).text().is_empty();
         let line = || div().flex().items_center().gap(u(8.)).min_h(u(LINE));
+        let count = settings.words.len() + settings.replacements.len();
+        let count: SharedString = if count == 0 { "None".into() } else { count.to_string().into() };
+        let row = setting(
+            "My words",
+            div()
+                .id("my-words")
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("My words, {count}")))
+                .aria_expanded(self.open)
+                .tab_index(0)
+                .flex()
+                .rounded(u(6.))
+                .cursor_pointer()
+                .focus_visible(focus_ring(&theme))
+                .child(value(count, if self.open { Icon::ChevronDown } else { Icon::ChevronRight }, cx))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open = !this.open;
+                    if this.open {
+                        let focus = this.word.focus_handle(cx);
+                        window.focus(&focus, cx);
+                    }
+                    cx.notify();
+                })),
+        );
+        if !self.open {
+            return div().child(row);
+        }
 
         let words = settings.words.iter().enumerate().map(|(ix, word)| {
             let gone = word.clone();
@@ -145,10 +178,11 @@ impl Render for WordsEditor {
                 )
         });
 
-        div()
+        let editor = div()
             .flex()
             .flex_col()
-            .when(!settings.words.is_empty(), |el| el.child(div().flex().flex_wrap().gap(u(6.)).pt(u(7.)).children(words)))
+            .pb(u(8.))
+            .when(!settings.words.is_empty(), |el| el.child(div().flex().flex_wrap().gap(u(6.)).pb(u(6.)).children(words)))
             .child(
                 line()
                     .child(field(&self.word, window, cx))
@@ -184,7 +218,8 @@ impl Render for WordsEditor {
                             this.add_pair(window, cx);
                         }
                     })),
-            )
+            );
+        div().child(row).child(editor)
     }
 }
 
