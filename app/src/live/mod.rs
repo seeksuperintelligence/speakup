@@ -115,6 +115,15 @@ pub fn backend(dir: &Path) -> Result<(Settings, Box<dyn Backend>)> {
     if store.is_new() {
         settings::import(&store, &mut settings);
     }
+    // The screen can only show what the app offers, so a number it does not offer becomes the choice it
+    // shows, before the first dictation shortens the history to the old number.
+    let keep = settings.keep.offered();
+    if keep != settings.keep {
+        settings.keep = keep;
+        if let Err(error) = store.save_settings(&settings) {
+            log::error!("the settings could not be saved: {error:#}");
+        }
+    }
     let (sender, receiver) = unbounded();
     let reports = Reports(sender);
     let models_dir = dir.join("models");

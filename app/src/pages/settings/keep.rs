@@ -13,7 +13,7 @@ use speakup_core::Keep;
 
 /// The choices, with the width of each segment in design pixels.
 const CHOICES: [(Keep, &str, f32); 3] =
-    [(Keep::Last(10), "Last 10", 76.), (Keep::Last(50), "Last 50", 78.), (Keep::Everything, "Everything", 96.)];
+    [(Keep::CHOICES[0], "Last 10", 76.), (Keep::CHOICES[1], "Last 50", 78.), (Keep::CHOICES[2], "Everything", 96.)];
 
 /// A question waiting in the History group.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,7 +33,7 @@ pub fn rows(ask: Option<Ask>, cx: &mut Context<SettingsPage>) -> Vec<AnyElement>
         Ask::Keep(choice) => deletes(*choice, saved) > 0,
         Ask::All => saved > 0,
     });
-    let selected = CHOICES.iter().position(|(choice, ..)| at_least(*choice, keep)).unwrap_or(CHOICES.len() - 1);
+    let selected = shown(keep);
     let widths: Vec<(&'static str, f32)> = CHOICES.iter().map(|(_, name, width)| (*name, *width)).collect();
 
     let keep_row = match ask {
@@ -107,14 +107,11 @@ fn deletes(keep: Keep, saved: usize) -> usize {
     }
 }
 
-/// A number set by hand in the settings file, or the Last 200 of older versions, shows as the next
-/// larger choice.
-fn at_least(choice: Keep, keep: Keep) -> bool {
-    match (choice, keep) {
-        (Keep::Everything, _) => true,
-        (Keep::Last(choice), Keep::Last(keep)) => choice >= keep,
-        (Keep::Last(_), Keep::Everything) => false,
-    }
+/// The segment of `keep`. The backend has already turned a number the app does not offer into the one
+/// `Keep::offered` gives, so this is also what is really kept.
+fn shown(keep: Keep) -> usize {
+    let keep = keep.offered();
+    CHOICES.iter().position(|(choice, ..)| *choice == keep).unwrap_or(CHOICES.len() - 1)
 }
 
 #[cfg(test)]
@@ -122,12 +119,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unknown_number_picks_the_next_larger_choice() {
-        let pick = |keep| CHOICES.iter().position(|(choice, ..)| at_least(*choice, keep));
-        assert_eq!(pick(Keep::Last(10)), Some(0));
-        assert_eq!(pick(Keep::Last(30)), Some(1));
-        assert_eq!(pick(Keep::Last(200)), Some(2));
-        assert_eq!(pick(Keep::Everything), Some(2));
+    fn the_segment_shown_is_what_is_kept() {
+        // Last 200 of an older version, with 250 saved: the screen says Everything, and once the
+        // backend has loaded it nothing is deleted either.
+        let keep = Keep::Last(200);
+        assert_eq!(CHOICES[shown(keep)].0, Keep::Everything);
+        assert_eq!(deletes(keep.offered(), 250), 0);
+        assert_eq!(shown(Keep::Last(10)), 0);
+        assert_eq!(shown(Keep::Last(30)), 1);
+        assert_eq!(CHOICES[shown(Keep::Last(30))].0, Keep::Last(30).offered());
+        assert_eq!(shown(Keep::Everything), 2);
     }
 
     #[test]

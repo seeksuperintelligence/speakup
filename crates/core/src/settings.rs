@@ -80,8 +80,39 @@ pub enum Keep {
     Everything,
 }
 
+impl Keep {
+    /// What the app offers, smallest first.
+    pub const CHOICES: [Keep; 3] = [Keep::Last(10), Keep::Last(50), Keep::Everything];
+
+    /// The smallest choice that keeps at least as much as `self`. A number the app does not offer (set by
+    /// hand, or the Last 200 of older versions) becomes that choice, so what the screen shows and what is
+    /// really kept are the same, and nothing is deleted that the screen says is kept.
+    pub fn offered(self) -> Keep {
+        match self {
+            Keep::Everything => Keep::Everything,
+            Keep::Last(count) => {
+                Keep::CHOICES.into_iter().find(|choice| matches!(choice, Keep::Last(c) if *c >= count)).unwrap_or(Keep::Everything)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replacement {
     pub said: String,
     pub write: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Keep;
+
+    #[test]
+    fn a_number_not_offered_becomes_the_next_larger_choice() {
+        assert_eq!(Keep::Last(10).offered(), Keep::Last(10));
+        assert_eq!(Keep::Last(30).offered(), Keep::Last(50));
+        assert_eq!(Keep::Last(200).offered(), Keep::Everything);
+        assert_eq!(Keep::Everything.offered(), Keep::Everything);
+        assert!(Keep::CHOICES.iter().all(|choice| choice.offered() == *choice));
+    }
 }

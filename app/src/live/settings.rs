@@ -57,7 +57,8 @@ impl Live {
 
     /// Keep history was set lower: what is over the new limit goes, with "Undo" in the footer.
     fn lowered(&mut self, before: Keep, state: &mut State) {
-        let Keep::Last(limit) = state.settings.keep else { return };
+        // The same choice the screen shows, never a number it cannot show.
+        let Keep::Last(limit) = state.settings.keep.offered() else { return };
         if state.history.len() <= limit as usize {
             return;
         }
@@ -68,7 +69,8 @@ impl Live {
 
     /// Deletes what is over the limit after a new dictation, the oldest first, as the setting says.
     pub(super) fn shorten(&mut self, state: &mut State) {
-        let Keep::Last(limit) = state.settings.keep else { return };
+        // The same choice the screen shows, never a number it cannot show.
+        let Keep::Last(limit) = state.settings.keep.offered() else { return };
         let gone: Vec<u64> = state.history.iter().skip(limit as usize).map(|entry| entry.id).collect();
         if !gone.is_empty() {
             self.store.delete(&gone);
