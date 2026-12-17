@@ -259,6 +259,8 @@ impl MainWindow {
         Some(
             div().absolute().left_0().right_0().bottom(u(16.)).flex().justify_center().child(
                 surface(cx)
+                    // It looks solid, so the row under it gets neither the pointer nor the click.
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap(u(4.))
