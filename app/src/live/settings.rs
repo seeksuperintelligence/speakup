@@ -103,6 +103,19 @@ impl Live {
         }
     }
 
+    /// "Use", a click on a row, or "Try again" on a model the engine could not run. The backend is out of
+    /// the state while it acts, so `State::change` would not reach it: the setting is applied here.
+    pub(super) fn use_model(&mut self, id: &'static str, state: &mut State) {
+        let before = state.settings.clone();
+        state.settings.model = Some(id.into());
+        if before.model == state.settings.model {
+            // The same model again only makes sense after it failed: load it once more.
+            self.load(state);
+        } else {
+            self.apply(&before, state);
+        }
+    }
+
     pub(super) fn remove_model(&mut self, id: &'static str, state: &mut State) {
         let in_use = state.in_use().is_some_and(|model| model.info.id == id);
         if in_use {

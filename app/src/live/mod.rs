@@ -170,7 +170,7 @@ impl Backend for Live {
             Command::Download(id) => self.downloads.start(id),
             Command::Pause(id) => self.downloads.pause(id),
             Command::CancelDownload(id) => self.downloads.cancel(id),
-            Command::Use(id) => state.change(cx, |settings| settings.model = Some(id.into())),
+            Command::Use(id) => self.use_model(id, state),
             Command::Remove(id) => self.remove_model(id, state),
             Command::OpenPage(id) => {
                 if let Some(info) = catalog::find(id) {
