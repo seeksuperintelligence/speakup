@@ -3,6 +3,8 @@
 pub mod app;
 pub mod assets;
 pub mod demo;
+pub mod live;
+pub mod logging;
 pub mod mac;
 pub mod pages;
 pub mod pill;

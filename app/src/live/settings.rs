@@ -1,0 +1,137 @@
+//! What a changed setting does, and what moves over from the old app.
+
+use super::{Happened, Live};
+use crate::state::{Engine as EngineState, State};
+use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger, catalog};
+use speakup_mac::login;
+use speakup_speech::{Speech, Wishes};
+use speakup_store::{self as store, Store};
+use std::path::Path;
+
+/// Shortcut and history of the app this one replaces. It only reads there.
+pub fn import(store: &Store, settings: &mut Settings) {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let Some(old) = store::import_old(Path::new(&home)) else { return };
+    if let Some(shortcut) = old.shortcut {
+        settings.shortcut = shortcut;
+    }
+    settings.trigger = if old.hold { Trigger::Hold } else { Trigger::Press };
+    log::info!("took over {} dictations from the old app", old.history.len());
+    store.import(&old.history);
+}
+
+impl Live {
+    pub(super) fn apply(&mut self, before: &Settings, state: &mut State) {
+        let now = state.settings.clone();
+        if now.shortcut != before.shortcut
+            && let Some(keys) = &self.keys
+        {
+            keys.set_shortcut(now.shortcut.clone());
+        }
+        if now.language != before.language || now.words != before.words || now.cleanup != before.cleanup {
+            self.wish(state);
+        }
+        if now.model != before.model {
+            self.load(state);
+        }
+        if now.start_at_login != before.start_at_login
+            && let Err(error) = login::set(now.start_at_login)
+        {
+            log::warn!("start at login: {error:#}");
+            state.settings.start_at_login = login::is_on();
+        }
+        if now.keep != before.keep {
+            self.shorten(state);
+        }
+        if now.mic != before.mic && self.meters.is_some() {
+            self.watch_mics(true, state);
+        }
+        self.save(state);
+    }
+
+    pub(super) fn save(&self, state: &State) {
+        if let Err(error) = self.store.save_settings(&state.settings) {
+            log::error!("the settings could not be saved: {error:#}");
+        }
+    }
+
+    /// Deletes what is over the limit, without a way back: that was asked before.
+    pub(super) fn shorten(&mut self, state: &mut State) {
+        let Keep::Last(limit) = state.settings.keep else { return };
+        let gone: Vec<u64> = state.history.iter().skip(limit as usize).map(|entry| entry.id).collect();
+        if !gone.is_empty() {
+            self.store.delete(&gone);
+            state.history.truncate(limit as usize);
+        }
+    }
+
+    /// Tells the engine about language and special words.
+    pub(super) fn wish(&self, state: &State) {
+        self.engine.wishes(Wishes {
+            language: state.settings.language.clone(),
+            vocabulary: state.settings.words.clone(),
+            drop_fillers: state.settings.cleanup != Cleanup::Off,
+        });
+    }
+
+    /// Loads the chosen model. If there is none, the first one on this Mac will do.
+    pub(super) fn load(&mut self, state: &mut State) {
+        if state.in_use().is_none() {
+            let here = state.models.iter().find(|m| m.info.kind == catalog::Kind::Speech && m.state == ModelState::Ready);
+            state.settings.model = here.map(|m| m.info.id.to_string()).or(state.settings.model.take());
+        }
+        match state.in_use().map(|model| model.info.id) {
+            Some(id) => {
+                state.engine = EngineState::Loading;
+                self.engine.load(&self.downloads.path(id));
+            }
+            None => {
+                state.engine = EngineState::Empty;
+                self.engine.unload();
+            }
+        }
+    }
+
+    pub(super) fn remove_model(&mut self, id: &'static str, state: &mut State) {
+        let in_use = state.in_use().is_some_and(|model| model.info.id == id);
+        if in_use {
+            self.engine.unload();
+        }
+        self.downloads.remove(id);
+        self.set_model(id, ModelState::Absent, state);
+        if in_use {
+            state.settings.model = None;
+            self.load(state);
+            self.save(state);
+        }
+        self.look_at_disk();
+    }
+
+    pub(super) fn downloaded(&mut self, id: &'static str, to: ModelState, state: &mut State) {
+        let ready = to == ModelState::Ready;
+        if let ModelState::Failed { why, .. } = &to {
+            log::warn!("download of {id}: {why}");
+        }
+        self.set_model(id, to, state);
+        if ready {
+            // The first model is the one to use. A later one waits until it is chosen.
+            if state.in_use().is_none() || state.settings.model.as_deref() == Some(id) {
+                state.settings.model = Some(id.into());
+                self.load(state);
+                self.save(state);
+            }
+            self.look_at_disk();
+        }
+    }
+
+    fn set_model(&self, id: &str, to: ModelState, state: &mut State) {
+        if let Some(model) = state.models.iter_mut().find(|model| model.info.id == id) {
+            model.state = to;
+        }
+    }
+
+    pub(super) fn look_at_disk(&self) {
+        let dir = self.models_dir.clone();
+        self.reports.after(move || Happened::FreeBytes(store::free_bytes(&dir)));
+    }
+}

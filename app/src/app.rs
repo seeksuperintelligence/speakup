@@ -2,13 +2,14 @@
 
 use crate::{
     assets::Assets,
-    demo,
+    demo, live, logging,
     pill::Pill,
     state::{self, Backend, Command, State},
     status_item::{StatusEvent, StatusItem},
     text_input,
     theme::{BASE_REM, Theme},
     window::{self, MainWindow},
+    window_state,
 };
 use speakup_core::Settings;
 use futures::{StreamExt, channel::mpsc};
@@ -64,6 +65,18 @@ fn zoom(step: Option<f32>, cx: &mut App) {
 }
 
 pub fn run() {
+    let dir = window_state::data_dir();
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        eprintln!("SpeakUp cannot use {}: {error}", dir.display());
+        return;
+    }
+    logging::start(&dir);
+    let demo = std::env::var_os("SPEAKUP_DEMO").is_some();
+    // Held until the app ends. Two copies would both type.
+    let Some(_only_copy) = live::only_copy(&dir) else {
+        log::info!("another copy is running");
+        return;
+    };
     let app = gpui_platform::application()
         .with_assets(Assets)
         // The app lives in the menu bar, so closing the window does not end it.
@@ -72,9 +85,15 @@ pub fn run() {
         .with_windowing(WindowingRequest::Headless);
     // Opening the app again from Finder or Spotlight while it runs.
     app.on_reopen(|cx| shell(cx).update(cx, |shell, cx| shell.open_main(true, cx)));
-    app.run(|cx| {
-        let (settings, backend) = demo::backend();
-        start(settings, backend, cx);
+    app.run(move |cx| {
+        let backend = if demo { Ok(demo::backend()) } else { live::backend(&dir) };
+        match backend {
+            Ok((settings, backend)) => start(settings, backend, cx),
+            Err(error) => {
+                log::error!("could not start: {error:#}");
+                cx.quit();
+            }
+        }
     });
 }
 
@@ -219,6 +238,13 @@ impl Shell {
             this.update(cx, |this, _| this.pill = Some(pill))
         })
         .detach_and_log_err(cx);
+
+        // A dictation that is running when the app quits is kept.
+        cx.on_app_quit(|_, cx| {
+            state::act(Command::Cancel, cx);
+            async {}
+        })
+        .detach();
 
         self.open_main(true, cx);
     }
