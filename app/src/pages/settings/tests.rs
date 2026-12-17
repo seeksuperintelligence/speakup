@@ -149,3 +149,12 @@ fn the_light_can_only_be_switched_while_typing_live(cx: &mut TestAppContext) {
     click(&mut visual);
     assert!(glow(&mut visual), "greyed out, so the click does nothing");
 }
+
+#[test]
+fn old_settings_follow_the_mac_and_a_chosen_look_stays() {
+    let old: speakup_core::Settings = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.look, speakup_core::Look::Auto);
+    assert!(crate::theme::Theme::for_look(old.look).is_none());
+    let light: speakup_core::Settings = serde_json::from_str(r#"{"look":"Light"}"#).unwrap();
+    assert!(!crate::theme::Theme::for_look(light.look).unwrap().dark);
+}

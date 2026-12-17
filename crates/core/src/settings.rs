@@ -20,6 +20,7 @@ pub struct Settings {
     pub sounds: bool,
     pub start_at_login: bool,
     pub keep: Keep,
+    pub look: Look,
     /// The id of the speech model in use.
     pub model: Option<String>,
     /// Names and special words, so that they are spelled right.
@@ -46,6 +47,7 @@ impl Default for Settings {
             sounds: true,
             start_at_login: false,
             keep: Keep::Everything,
+            look: Look::Auto,
             model: None,
             words: Vec::new(),
             replacements: Vec::new(),
@@ -73,6 +75,16 @@ pub enum Cleanup {
     Light,
     /// Also without "you know", "I mean" and "like" where they only fill a pause.
     Full,
+}
+
+/// The colours of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Look {
+    /// As the Mac is set.
+    #[default]
+    Auto,
+    Light,
+    Dark,
 }
 
 /// How much history stays.

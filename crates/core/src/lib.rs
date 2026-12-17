@@ -10,5 +10,5 @@ pub mod shortcut;
 pub use catalog::{ModelInfo, ModelState};
 pub use history::Entry;
 pub use mic::{Connection, Mic, MicChoice};
-pub use settings::{Cleanup, Keep, Replacement, Settings, Trigger};
+pub use settings::{Cleanup, Keep, Look, Replacement, Settings, Trigger};
 pub use shortcut::{Mods, Shortcut};

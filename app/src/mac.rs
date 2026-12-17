@@ -4,11 +4,12 @@
 use gpui::{App, Bounds, DisplayId, Pixels, Window, point, px, size};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use speakup_core::Look;
 
 /// The NSWindow behind a GPUI window.
 pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
@@ -161,4 +162,20 @@ pub fn set_min_size(window: &Window, width: f32, height: f32) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setContentMinSize(NSSize::new(width as f64, height as f64));
     }
+}
+
+/// Makes every window of the app light or dark, or lets it follow the Mac again. With a window open this
+/// calls straight back into GPUI, so it must not run while the App is borrowed.
+pub fn set_look(look: Look) {
+    let Some(main_thread) = MainThreadMarker::new() else { return };
+    // SAFETY: both names are constants that AppKit always has.
+    let name = unsafe {
+        match look {
+            Look::Auto => None,
+            Look::Light => Some(NSAppearanceNameAqua),
+            Look::Dark => Some(NSAppearanceNameDarkAqua),
+        }
+    };
+    let appearance = name.and_then(|name| NSAppearance::appearanceNamed(name));
+    NSApplication::sharedApplication(main_thread).setAppearance(appearance.as_deref());
 }

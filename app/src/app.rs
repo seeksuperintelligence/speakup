@@ -116,7 +116,8 @@ fn start(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
 
 /// Theme, fonts, state, keys and menus: everything the views need. The screenshot tool calls it too.
 pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
-    cx.set_global(Theme::for_appearance(cx.window_appearance()));
+    let theme = Theme::for_look(settings.look).unwrap_or_else(|| Theme::for_appearance(cx.window_appearance()));
+    cx.set_global(theme);
     State::install(settings, backend, cx);
     text_input::bind_keys(cx);
     cx.bind_keys([
@@ -220,6 +221,22 @@ impl Shell {
                     break;
                 }
             }
+        })
+        .detach();
+
+        // Light or dark. The colours change at once, the title bar a moment later, outside this borrow.
+        let mut look = state::state(cx).read(cx).settings.look;
+        crate::mac::set_look(look);
+        cx.observe(&state::state(cx), move |_, state, cx| {
+            let now = state.read(cx).settings.look;
+            if std::mem::replace(&mut look, now) == now {
+                return;
+            }
+            if let Some(theme) = Theme::for_look(now) {
+                cx.set_global(theme);
+                cx.refresh_windows();
+            }
+            cx.spawn(async move |_, _| crate::mac::set_look(now)).detach();
         })
         .detach();
 

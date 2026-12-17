@@ -4,6 +4,7 @@
 //! The window is a sidebar on `window_bg` and one panel; the content sits in boxes (`widgets::surface`).
 
 use gpui::{App, FontWeight, Global, Hsla, Rems, WindowAppearance, rems, rgb, rgba};
+use speakup_core::Look;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
@@ -128,6 +129,15 @@ impl Theme {
             red: rgb(0xe5484d).into(),
             rest: rgb(0x8b9098).into(),
             shadow: rgba(0x0000001f).into(),
+        }
+    }
+
+    /// The colours for a setting, when it says which.
+    pub fn for_look(look: Look) -> Option<Self> {
+        match look {
+            Look::Auto => None,
+            Look::Light => Some(Self::light()),
+            Look::Dark => Some(Self::dark()),
         }
     }
 

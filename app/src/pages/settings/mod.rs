@@ -18,7 +18,7 @@ use crate::{
 use gpui::{AnyElement, App, Context, Entity, IntoElement, Render, ScrollHandle, Subscription, Window, div, prelude::*};
 use keep::Ask;
 use mics::MicList;
-use speakup_core::{Cleanup, Trigger};
+use speakup_core::{Cleanup, Look, Trigger};
 use words::WordsEditor;
 
 pub struct SettingsPage {
@@ -90,8 +90,14 @@ impl SettingsPage {
     /// The small things.
     fn general(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let settings = &state::state(cx).read(cx).settings;
-        let (sounds, login) = (settings.sounds, settings.start_at_login);
+        let (look, sounds, login) = (settings.look, settings.sounds, settings.start_at_login);
         vec![
+            setting(
+                "Look",
+                Segments::new("look", &[("Auto", 58.), ("Light", 60.), ("Dark", 58.)], look as usize)
+                    .on_change(|ix, _, cx| state::change(cx, |s| s.look = [Look::Auto, Look::Light, Look::Dark][*ix])),
+            )
+            .into_any_element(),
             setting("Sounds", Toggle::new("sounds", "Sounds", sounds).on_change(|on, _, cx| state::change(cx, |s| s.sounds = *on)))
                 .into_any_element(),
             setting(
