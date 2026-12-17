@@ -100,3 +100,31 @@ fn leaving_the_page_gives_the_keys_back(cx: &mut TestAppContext) {
     assert!(asked.borrow().contains(&Command::StopRecordingShortcut));
     cx.update(|cx| assert_eq!(state::state(cx).read(cx).recorder, Recorder::Off));
 }
+
+#[gpui::test]
+fn the_menu_of_inputs_stops_its_meters_when_the_window_goes(cx: &mut TestAppContext) {
+    let (window, asked) = page(cx);
+    window.update(cx, |main, window, cx| main.go(Section::Models, window, cx)).unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(AnyWindowHandle::from(window), cx);
+    let open = |visual: &mut VisualTestContext| {
+        // The microphone line of the sidebar's box.
+        visual.simulate_click(gpui::point(px(60.), px(1200. - 38.)), gpui::Modifiers::none());
+        visual.run_until_parked();
+    };
+    open(&mut visual);
+    assert_eq!(watched(&asked).last(), Some(&true), "the menu is open");
+
+    visual.deactivate_window();
+    visual.run_until_parked();
+    assert_eq!(watched(&asked).last(), Some(&false), "another app is in front, so the menu closed");
+
+    window.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(AnyWindowHandle::from(window), cx);
+    open(&mut visual);
+    assert_eq!(watched(&asked).last(), Some(&true), "open again");
+    window.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(watched(&asked).last(), Some(&false), "closed with the menu open");
+}

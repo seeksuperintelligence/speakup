@@ -99,6 +99,12 @@ impl MainWindow {
                     cx.notify();
                 }),
                 cx.observe_window_bounds(window, Self::remember_place),
+                // The window closed while the menu of inputs was open: nothing else stops its meters.
+                cx.on_release(|_, cx| {
+                    if !state::state(cx).read(cx).mic_levels.is_empty() {
+                        state::act(state::Command::WatchMics(false), cx);
+                    }
+                }),
                 // Follow the system when it switches between light and dark.
                 cx.observe_window_appearance(window, |_, window, cx| {
                     cx.set_global(Theme::for_appearance(window.appearance()));

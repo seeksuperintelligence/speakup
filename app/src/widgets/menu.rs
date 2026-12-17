@@ -10,7 +10,7 @@ use crate::{
 };
 use gpui::{
     Anchor, AnyElement, App, BoxShadow, Context, ElementId, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
-    RenderOnce, Role, ScrollHandle, SharedString, Subscription, Window, anchored, deferred, div, point, prelude::*, px,
+    RenderOnce, Role, ScrollHandle, SharedString, Subscription, Task, Window, anchored, deferred, div, point, prelude::*, px,
 };
 use std::{
     rc::Rc,
@@ -136,18 +136,28 @@ struct Open {
     scroll: ScrollHandle,
     typed: (String, Instant),
     on_open: Option<OnOpen>,
-    _blur: Subscription,
+    /// The live meters of the choices, if they have any, and the widths they were last drawn at.
+    levels: Vec<Arc<Level>>,
+    drawn: Vec<u32>,
+    /// Looks at the meters while the list is open.
+    ticking: Option<Task<()>>,
+    _subs: [Subscription; 2],
 }
+
+/// How often open meters look. Twenty times a second reads as live and costs little.
+const TICK: Duration = Duration::from_millis(50);
 
 impl Open {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.focus_handle();
         // The keyboard went somewhere else, for example with Tab.
-        let _blur = cx.on_blur(&list, window, |this: &mut Self, window, cx| {
-            if this.at.take().is_some() {
-                this.tell(false, window, cx);
+        let blur = cx.on_blur(&list, window, |this: &mut Self, window, cx| this.shut(window, cx));
+        // Another app came to the front, or the window went behind another one: the menu closes, as on the
+        // Mac, so that no meter keeps a microphone open for a window nobody looks at.
+        let away = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            if !window.is_window_active() {
+                this.shut(window, cx);
             }
-            cx.notify();
         });
         Self {
             at: None,
@@ -156,7 +166,28 @@ impl Open {
             scroll: ScrollHandle::new(),
             typed: (String::new(), Instant::now()),
             on_open: None,
-            _blur,
+            levels: Vec::new(),
+            drawn: Vec::new(),
+            ticking: None,
+            _subs: [blur, away],
+        }
+    }
+
+    /// Closes without moving the focus, because it already went somewhere else.
+    fn shut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.at.take().is_some() {
+            self.ticking = None;
+            self.tell(false, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Redraws the open list only when a meter moved by a width that can be seen.
+    fn listen(&mut self, cx: &mut Context<Self>) {
+        let now: Vec<u32> = self.levels.iter().map(|level| (level.get().clamp(0., 1.) * 28.).round() as u32).collect();
+        if now != self.drawn {
+            self.drawn = now;
+            cx.notify();
         }
     }
 
@@ -170,6 +201,16 @@ impl Open {
     fn open(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.at.is_none() {
             self.tell(true, window, cx);
+            self.ticking = (!self.levels.is_empty()).then(|| {
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(TICK).await;
+                        if this.update(cx, |this, cx| this.listen(cx)).is_err() {
+                            break;
+                        }
+                    }
+                })
+            });
         }
         self.at = Some(at);
         self.typed.0.clear();
@@ -180,6 +221,7 @@ impl Open {
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.at.take().is_some() {
+            self.ticking = None;
             self.tell(false, window, cx);
         }
         window.focus(&self.button, cx);
@@ -233,7 +275,11 @@ impl RenderOnce for Popup {
         let theme = *cx.theme();
         let open = window.use_keyed_state((self.id.clone(), "open"), cx, Open::new);
         let on_open = self.on_open.take();
-        open.update(cx, |open, _| open.on_open = on_open);
+        let levels: Vec<Arc<Level>> = self.choices.iter().filter_map(|choice| choice.level.clone()).collect();
+        open.update(cx, |open, _| {
+            open.on_open = on_open;
+            open.levels = levels;
+        });
         let at = open.read(cx).at;
         let button = open.read(cx).button.clone();
         let selected = self.selected.min(self.choices.len().saturating_sub(1));
@@ -352,10 +398,6 @@ impl Popup {
                 });
             if choice.apart { div().flex_none().pt(u(9.)).child(line).into_any_element() } else { line.into_any_element() }
         });
-        // Live meters move by themselves.
-        if choices.iter().any(|choice| choice.level.is_some()) {
-            window.request_animation_frame();
-        }
         let menu = div()
             .relative()
             .occlude()
