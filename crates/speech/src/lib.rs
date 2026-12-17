@@ -2,6 +2,7 @@
 //!
 //! Start with [`Engine::start`]. Words come as [`Event::Text`], and what came once never changes.
 pub mod agree;
+mod answers;
 pub mod engine;
 pub mod profile;
 pub mod redecode;

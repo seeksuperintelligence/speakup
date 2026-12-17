@@ -2,6 +2,7 @@
 //!
 //! One worker thread owns the model. Sound waits in a queue while the model loads or thinks, so
 //! nothing said is ever lost, and the interface never blocks.
+use crate::answers::Answers;
 use crate::profile::{Wishes, plan};
 use crate::take::{self, Input, Outcome, Piece, Source};
 use crate::trouble;
@@ -67,7 +68,9 @@ pub trait Speech: Send + Sync {
 pub struct Engine {
     tx: Sender<Cmd>,
     stop: Arc<Stop>,
-    thread: Option<JoinHandle<()>>,
+    /// Wakes the thread that answers a cancel.
+    cancels: Option<Sender<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,28 +109,38 @@ impl Stop {
 }
 
 impl Engine {
-    /// `events` is called on the engine's thread: hand over and return.
+    /// `events` is called on a thread of the engine, one event at a time: hand over and return.
     pub fn start(config: Config, events: impl Fn(Event) + Send + 'static) -> Engine {
         // without this the library writes to stderr
         t::init_logging();
         let (tx, rx) = channel();
         let stop = Arc::new(Stop::default());
+        let answers = Arc::new(Answers::new(events));
         let worker = Worker {
             rx,
             stop: stop.clone(),
             config,
-            events: Box::new(events),
+            answers: answers.clone(),
             model: None,
             vad: None,
             wanted: None,
             wishes: Wishes::default(),
             later: vec![],
-            open: None,
             quit: false,
             last_use: Instant::now(),
         };
-        let thread = std::thread::Builder::new().name("speech".into()).spawn(move || worker.run()).expect("speech thread");
-        Engine { tx, stop, thread: Some(thread) }
+        let (cancels, asked) = channel();
+        let waiting = stop.clone();
+        let answer_cancels = move || {
+            for () in asked {
+                // While a cancel waits in the queue, the open take is one that was begun before it.
+                let answer = || answers.close_if(|| waiting.waiting(), Event::Cancelled);
+                let _ = catch_unwind(AssertUnwindSafe(answer));
+            }
+        };
+        let spawn = |name: &str, work: Box<dyn FnOnce() + Send>| std::thread::Builder::new().name(name.into()).spawn(work).expect("a thread");
+        let threads = vec![spawn("speech", Box::new(move || worker.run())), spawn("speech cancel", Box::new(answer_cancels))];
+        Engine { tx, stop, cancels: Some(cancels), threads }
     }
 
     fn send(&self, c: Cmd) {
@@ -160,6 +173,9 @@ impl Speech for Engine {
         // first the running computation, then everything queued before this moment
         self.stop.ask();
         self.send(Cmd::Cancel);
+        if let Some(c) = &self.cancels {
+            let _ = c.send(());
+        }
     }
 }
 
@@ -167,7 +183,8 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.stop.ask();
         self.send(Cmd::Quit);
-        if let Some(t) = self.thread.take() {
+        self.cancels = None;
+        for t in self.threads.drain(..) {
             let _ = t.join();
         }
     }
@@ -183,7 +200,7 @@ struct Worker {
     rx: Receiver<Cmd>,
     stop: Arc<Stop>,
     config: Config,
-    events: Box<dyn Fn(Event) + Send>,
+    answers: Arc<Answers>,
     model: Option<Loaded>,
     vad: Option<Vad>,
     /// Stays set after an idle unload, so the next `begin` brings the model back.
@@ -191,8 +208,6 @@ struct Worker {
     wishes: Wishes,
     /// Commands that came during a take and wait for its end.
     later: Vec<Cmd>,
-    /// The take that still owes the app an answer.
-    open: Option<TakeId>,
     quit: bool,
     last_use: Instant,
 }
@@ -267,7 +282,7 @@ impl Worker {
                 let same = self.model.as_ref().is_some_and(|m| m.path == p);
                 self.wanted = Some(p.clone());
                 if same {
-                    (self.events)(Event::Ready { path: p, load_ms: 0, warm_ms: 0 });
+                    self.answers.send(Event::Ready { path: p, load_ms: 0, warm_ms: 0 });
                 } else {
                     let _ = self.ensure();
                 }
@@ -278,7 +293,7 @@ impl Worker {
             }
             Some(Cmd::Wishes(w)) => self.wishes = w,
             Some(Cmd::Begin(id)) => {
-                self.open = Some(id);
+                self.answers.open(id);
                 self.dictate(id);
                 self.last_use = Instant::now();
             }
@@ -303,7 +318,7 @@ impl Worker {
 
     fn drop_model(&mut self) {
         if self.model.take().is_some() {
-            (self.events)(Event::Unloaded);
+            self.answers.send(Event::Unloaded);
         }
     }
 
@@ -311,18 +326,9 @@ impl Worker {
     fn recover(&mut self) {
         self.vad = None;
         let had_model = self.model.take().is_some();
-        if let Some(take) = self.open.take() {
-            (self.events)(Event::Failed { take, why: trouble::STOPPED.into() });
-        }
+        self.answers.close(|take| Event::Failed { take, why: trouble::STOPPED.into() });
         if had_model {
-            (self.events)(Event::Unloaded);
-        }
-    }
-
-    /// Answers the open take.
-    fn close(&mut self, answer: impl FnOnce(TakeId) -> Event) {
-        if let Some(id) = self.open.take() {
-            (self.events)(answer(id));
+            self.answers.send(Event::Unloaded);
         }
     }
 
@@ -334,8 +340,8 @@ impl Worker {
             for c in waiting {
                 match c {
                     Cmd::Begin(id) => {
-                        self.close(Event::Cancelled);
-                        self.open = Some(id);
+                        self.answers.close(Event::Cancelled);
+                        self.answers.open(id);
                     }
                     c => self.later.push(c),
                 }
@@ -343,11 +349,11 @@ impl Worker {
             match self.rx.recv().unwrap_or(Cmd::Quit) {
                 Cmd::Cancel => {
                     self.stop.answer();
-                    self.close(Event::Cancelled);
+                    self.answers.close(Event::Cancelled);
                 }
                 Cmd::Quit => {
                     self.quit = true;
-                    self.close(Event::Cancelled);
+                    self.answers.close(Event::Cancelled);
                 }
                 Cmd::Audio(_) | Cmd::End => {}
                 c => self.later.push(c),
@@ -368,7 +374,7 @@ impl Worker {
             return Ok(());
         }
         self.model = None; // free the old one first: both may not fit
-        (self.events)(Event::Loading(path.clone()));
+        self.answers.send(Event::Loading(path.clone()));
         let (from, wishes) = (path.clone(), self.wishes.clone());
         let loader = std::thread::Builder::new()
             .name("speech load".into())
@@ -386,11 +392,11 @@ impl Worker {
                 loaded.session.set_cancel_token(&self.stop.token);
                 self.model = Some(loaded);
                 self.last_use = Instant::now();
-                (self.events)(Event::Ready { path, load_ms, warm_ms });
+                self.answers.send(Event::Ready { path, load_ms, warm_ms });
                 Ok(())
             }
             Err(why) => {
-                (self.events)(Event::LoadFailed { path, why: why.clone() });
+                self.answers.send(Event::LoadFailed { path, why: why.clone() });
                 Err(why)
             }
         }
@@ -403,7 +409,7 @@ impl Worker {
             self.settle();
         }
         match result {
-            Ok(Some(Outcome::Finished(x))) => self.close(|take| Event::Done {
+            Ok(Some(Outcome::Finished(x))) => self.answers.close(|take| Event::Done {
                 take,
                 text: x.text,
                 live: x.live,
@@ -411,22 +417,22 @@ impl Worker {
                 had_speech: x.had_speech,
                 after_release_ms: x.done_ms,
             }),
-            Ok(_) => self.close(Event::Cancelled),
-            Err(why) => self.close(|take| Event::Failed { take, why }),
+            Ok(_) => self.answers.close(Event::Cancelled),
+            Err(why) => self.answers.close(|take| Event::Failed { take, why }),
         }
     }
 
     /// `None` when the take was cancelled while the model was loading.
     fn listen(&mut self, id: TakeId) -> Result<Option<Outcome>, String> {
-        if self.open != Some(id) {
+        if !self.answers.is_open(id) {
             return Ok(None);
         }
         let (Some(m), Some(vad)) = (self.model.as_mut(), self.vad.as_mut()) else { return Err(trouble::STOPPED.into()) };
         let plan = plan(&m.model, &self.wishes).map_err(|e| trouble::sentence(&e))?;
-        let events = &self.events;
-        events(Event::Started(id));
+        let answers = &self.answers;
+        answers.send_for(id, Event::Started(id));
         let mut src = Queue { rx: &self.rx, stop: &self.stop, later: &mut self.later, quit: &mut self.quit, next: None };
-        let mut out = |p: Piece| events(Event::Text { take: id, append: p.append.into(), guess: p.guess.into() });
+        let mut out = |p: Piece| answers.send_for(id, Event::Text { take: id, append: p.append.into(), guess: p.guess.into() });
         take::run(&mut m.session, vad, &plan.run, &plan.settings, &mut src, &mut out).map(Some).map_err(|e| trouble::sentence(&e))
     }
 }
