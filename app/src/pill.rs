@@ -28,7 +28,7 @@ use std::{
 use wave::Wave;
 
 /// Wide enough for the longest pill plus its shadow.
-pub const WINDOW: (f32, f32) = (560., 136.);
+pub const WINDOW: (f32, f32) = (560., 152.);
 /// From the bottom of the pill to the Dock or the screen edge.
 const GAP: f32 = 22.;
 const PILL_HEIGHT: f32 = 44.;
