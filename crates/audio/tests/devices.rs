@@ -133,7 +133,7 @@ fn quick_taps_on_the_key_never_hang() {
         recording.stop();
         let (took, count) = (stop.elapsed(), samples.load(Ordering::Relaxed));
         println!("held {wait} ms: {count} samples, stop took {} ms", took.as_millis());
-        assert!(took < Duration::from_secs(1));
+        assert!(took < Duration::from_millis(if count == 0 { 10 } else { 100 }));
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(samples.load(Ordering::Relaxed), count, "nothing after stop");
     }

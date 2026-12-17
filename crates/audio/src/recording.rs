@@ -1,7 +1,7 @@
 //! One recording: from the real time thread through a ring to 16 kHz pieces on a private thread.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ use crate::stream::{Buffers, Stream, rate};
 
 /// The ring holds this much, in case the private thread has to wait for something.
 const RING_SECONDS: usize = 8;
+/// But never more than 32 MB, for studio devices with many channels.
+const RING_SAMPLES: usize = 8 << 20;
 const MAX_CHANNELS: usize = 32;
 const BLOCKS: usize = 4096;
 /// How often the private thread looks for new sound.
@@ -44,8 +46,11 @@ pub enum Event {
 ///
 /// `start` returns before the microphone is on. `Event::Started` comes with the first sound, and no sound is handed
 /// over before it. After `Event::Lost` nothing more comes. Dropping it is the same as `stop`.
+///
+/// A built in microphone that gives nothing but digital silence for two seconds counts as lost: that is what it does
+/// while the lid is closed. Other inputs may be silent on purpose, such as a headset with a mute button.
 pub struct Recording {
-    stopping: Arc<AtomicBool>,
+    phase: Arc<Phase>,
     thread: Thread,
     done: Receiver<()>,
 }
@@ -65,18 +70,19 @@ impl Recording {
             converter: Converter::new(rate, on_audio),
             on_event,
         };
-        let stopping = Arc::new(AtomicBool::new(false));
+        let phase = Arc::new(Phase(AtomicU8::new(OPENING)));
         let (finished, done) = channel::<()>();
-        let stop = stopping.clone();
+        let shared = phase.clone();
         let thread = std::thread::Builder::new().name("microphone".into()).spawn(move || {
             let _finished = finished;
             important();
-            worker.run(stream, &stop);
+            worker.run(stream, &shared);
         })?;
-        Ok(Recording { stopping, thread: thread.thread().clone(), done })
+        Ok(Recording { phase, thread: thread.thread().clone(), done })
     }
 
     /// Stops, and returns only after the last samples were handed over. Everything said before the call is in them.
+    /// Takes about 20 ms, and no time at all when there was no sound yet. After it no callback runs any more.
     pub fn stop(self) {
         drop(self);
     }
@@ -84,12 +90,39 @@ impl Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        self.stopping.store(true, Ordering::Release);
+        let had_sound = self.phase.stop();
         self.thread.unpark();
+        if !had_sound {
+            // A headset may need another second to open. It closes by itself, and nobody has to wait for that.
+            return;
+        }
         // Called from inside `on_audio` or `on_event`, waiting for that same thread would never end.
         if std::thread::current().id() != self.thread.id() && self.done.recv_timeout(CLOSING) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
             log::warn!("the microphone takes too long to close, going on without it");
         }
+    }
+}
+
+const OPENING: u8 = 0;
+const REPORTING: u8 = 1;
+const STOPPED: u8 = 2;
+
+/// Decides between the private thread and `stop` who came first. Callbacks only run after `report` said yes.
+struct Phase(AtomicU8);
+
+impl Phase {
+    /// Before the first callback. No means that somebody stopped already.
+    fn report(&self) -> bool {
+        self.0.compare_exchange(OPENING, REPORTING, Ordering::AcqRel, Ordering::Acquire) != Err(STOPPED)
+    }
+
+    /// Says whether there can have been callbacks, which then have to be waited for.
+    fn stop(&self) -> bool {
+        self.0.swap(STOPPED, Ordering::AcqRel) == REPORTING
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::Acquire) == STOPPED
     }
 }
 
@@ -118,7 +151,7 @@ struct Ring {
 }
 
 fn ring(rate: f64, channels: usize) -> (Feed, Ring) {
-    let (samples, samples_out) = RingBuffer::new(rate as usize * channels.clamp(1, MAX_CHANNELS) * RING_SECONDS);
+    let (samples, samples_out) = RingBuffer::new((rate as usize * channels.clamp(1, MAX_CHANNELS) * RING_SECONDS).min(RING_SAMPLES));
     let (blocks, blocks_out) = RingBuffer::new(BLOCKS);
     let dropped = Arc::new(AtomicU64::new(0));
     (Feed { samples, blocks, dropped: dropped.clone() }, Ring { samples: samples_out, blocks: blocks_out, dropped, scratch: Vec::new() })
@@ -176,25 +209,30 @@ struct Worker<A, E> {
 }
 
 impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
-    fn run(mut self, stream: Stream, stopping: &AtomicBool) {
-        let lost = self.listen(stream, stopping);
+    fn run(mut self, stream: Stream, phase: &Phase) {
+        let mut started = false;
+        let lost = self.listen(stream, phase, &mut started);
         // The microphone is off now. What is still in the ring belongs to the recording.
-        while let Some((block, samples)) = self.ring.next() {
-            self.converter.push(&block, samples);
+        if started {
+            while let Some((block, samples)) = self.ring.next() {
+                self.converter.push(&block, samples);
+            }
+            self.converter.finish();
         }
-        self.converter.finish();
         let dropped = self.ring.dropped.load(Ordering::Relaxed);
         if dropped > 0 {
             log::warn!("{}: {dropped} pieces of sound were lost, the Mac was too busy", self.name);
         }
-        if let Some(text) = lost {
+        if let Some(text) = lost
+            && (started || phase.report())
+        {
             log::warn!("{text}");
             (self.on_event)(Event::Lost(text));
         }
     }
 
     /// Until `stop`, or until the input is lost: then with the reason. Turns the microphone off at the end.
-    fn listen(&mut self, stream: Stream, stopping: &AtomicBool) -> Option<String> {
+    fn listen(&mut self, stream: Stream, phase: &Phase, started: &mut bool) -> Option<String> {
         // Bluetooth headsets change their sample rate while they open.
         let changed = Arc::new(AtomicBool::new(false));
         let (flag, worker) = (changed.clone(), std::thread::current());
@@ -206,31 +244,42 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
             return Some(if is_alive(self.device) { format!("{}: {error}", self.name) } else { self.gone() });
         }
         let slow = matches!(self.connection, Connection::Bluetooth | Connection::Phone);
+        let built_in = self.connection == Connection::BuiltIn;
         // Digital silence is what a headset sends while it connects. Some inputs never send anything else.
         let patience = Duration::from_secs(if slow { 3 } else { 1 });
         let mut limit = Duration::from_secs(if slow { 8 } else { 4 });
         let opened = Instant::now();
         let (mut heard, mut checked) = (opened, opened);
-        let mut started = false;
+        let mut sounded = opened;
         loop {
             if changed.swap(false, Ordering::AcqRel) {
                 self.follow_rate();
             }
             while let Some((block, samples)) = self.ring.next() {
                 (heard, limit) = (Instant::now(), SILENT_FOR);
-                if !started && (samples.iter().any(|s| *s != 0.0) || opened.elapsed() > patience) {
-                    started = true;
+                let sound = samples.iter().any(|s| *s != 0.0);
+                if sound {
+                    sounded = heard;
+                }
+                if !*started && (sound || (opened.elapsed() > patience && !built_in)) {
+                    if !phase.report() {
+                        return None;
+                    }
+                    *started = true;
                     (self.on_event)(Event::Started);
                 }
-                if started {
+                if *started {
                     self.converter.push(&block, samples);
                 }
             }
-            if stopping.load(Ordering::Acquire) {
-                if started {
+            if phase.is_stopped() {
+                if *started {
                     self.tail();
                 }
                 return None;
+            }
+            if built_in && heard > sounded + SILENT_FOR {
+                return Some(format!("{} gives no sound. Open the lid and check the input volume, or choose another microphone.", self.name));
             }
             if checked.elapsed() > CHECK {
                 checked = Instant::now();
@@ -330,6 +379,17 @@ mod tests {
             assert!(samples.len() == 500 && samples.iter().all(|s| *s == round as f32));
         }
         assert!(ring.next().is_none());
+    }
+
+    #[test]
+    fn stop_waits_only_when_there_was_something_to_hand_over() {
+        let phase = || Phase(AtomicU8::new(OPENING));
+        let early = phase();
+        assert!(!early.stop() && early.is_stopped());
+        assert!(!early.report(), "no callback after an early stop");
+        let normal = phase();
+        assert!(normal.report() && normal.report() && !normal.is_stopped());
+        assert!(normal.stop() && normal.is_stopped());
     }
 
     #[test]
