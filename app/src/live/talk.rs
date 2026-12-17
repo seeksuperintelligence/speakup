@@ -281,7 +281,10 @@ impl Live {
             }
             Err(error) => {
                 log::warn!("the microphone could not be opened: {error:#}");
-                if self.is_newest(id) {
+                if self.is_newest(id) && matches!(state.phase, Phase::Listening { .. }) {
+                    // It stood in for one that was lost. What was said before stays.
+                    self.end_without_microphone(id, state);
+                } else if self.is_newest(id) {
                     self.throw_away_newest(state);
                     self.problem(Problem::NoMicrophone, state);
                 }
@@ -318,7 +321,7 @@ impl Live {
                         }
                         self.open(id, uid, state);
                     }
-                    None => self.finish(state),
+                    None => self.end_without_microphone(id, state),
                 }
             }
         }
@@ -477,6 +480,14 @@ impl Live {
             self.hang_up(id, LAST_SYLLABLE);
         }
         self.play(Tick::Stop, state);
+    }
+
+    /// The microphone is gone and none can take over: what was heard until then is all there is.
+    fn end_without_microphone(&mut self, id: u64, state: &mut State) {
+        if let Some(take) = self.take(id) {
+            take.line.end();
+        }
+        self.finish(state);
     }
 
     /// Closes the microphone after a moment, then tells the engine that nothing more comes.
