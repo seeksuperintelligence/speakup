@@ -297,12 +297,18 @@ impl PillView {
         self.leaving || self.shown < 1. || self.swap < 1. || self.width.moving() || self.slide.moving() || alive
     }
 
+    /// Left and right edge of the message's button, in points from the middle of the window.
+    pub fn button_span(&self, window: &Window) -> Option<(f32, f32)> {
+        let Some(Look::Message(Message { button: Some(button), .. })) = &self.look else { return None };
+        let right = self.width.at / 2. - SIDE + BUTTON_OUT;
+        Some((right - button_width(*button, window), right))
+    }
+
     /// Whether a point, from the middle of the window with y up, is on the button of the message.
     fn button_at(&self, (x, y): (f64, f64), window: &Window) -> bool {
-        let Some(Look::Message(Message { button: Some(button), .. })) = &self.look else { return false };
-        let right = self.width.at / 2. - SIDE + BUTTON_OUT;
-        let left = right - button_width(*button, window);
-        (left as f64..=right as f64).contains(&x) && y.abs() <= BUTTON_HEIGHT as f64 / 2.
+        self.button_span(window).is_some_and(|(left, right)| {
+            (left as f64..=right as f64).contains(&x) && y.abs() <= BUTTON_HEIGHT as f64 / 2.
+        })
     }
 
     fn natural_width(&self, look: &Look, window: &Window) -> f32 {
