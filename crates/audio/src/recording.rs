@@ -7,14 +7,14 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
-use objc2_core_audio::{AudioConvertHostTimeToNanos, AudioGetCurrentHostTime, AudioObjectID, kAudioDevicePropertyNominalSampleRate};
+use objc2_core_audio::{AudioConvertHostTimeToNanos, AudioGetCurrentHostTime, AudioObjectID, kAudioDevicePropertyLatency, kAudioDevicePropertyNominalSampleRate};
 use rtrb::{Consumer, Producer, RingBuffer};
 use speakup_core::Connection;
 
 use crate::convert::Converter;
 use crate::device::{channels, connection, find, is_alive, name};
 use crate::listen::Listener;
-use crate::property::GLOBAL;
+use crate::property::{GLOBAL, INPUT, value};
 use crate::stream::{Buffers, Stream, rate};
 
 /// The ring holds this much, in case the private thread has to wait for something.
@@ -29,8 +29,10 @@ const LOOK: Duration = Duration::from_millis(8);
 const CHECK: Duration = Duration::from_millis(250);
 /// No sound for this long means the input is lost.
 const SILENT_FOR: Duration = Duration::from_secs(2);
+/// Sound needs this long through the air from a headset or a phone, and CoreAudio does not count it.
+const RADIO: Duration = Duration::from_millis(120);
 /// After `stop`, the sound made until then is still on its way. Nobody waits longer than this for it.
-const TAIL: Duration = Duration::from_millis(150);
+const TAIL: Duration = Duration::from_millis(300);
 /// Longer than any device needs to close. Better to leave a thread behind than to freeze the caller.
 const CLOSING: Duration = Duration::from_secs(4);
 
@@ -82,7 +84,8 @@ impl Recording {
     }
 
     /// Stops, and returns only after the last samples were handed over. Everything said before the call is in them.
-    /// Takes about 20 ms, and no time at all when there was no sound yet. After it no callback runs any more.
+    /// Takes about 20 ms, with a wireless microphone 150 ms, and no time at all when there was no sound yet. After it no
+    /// callback runs any more.
     pub fn stop(self) {
         drop(self);
     }
@@ -241,7 +244,7 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
             worker.unpark();
         });
         let turned_on = turn_on(stream);
-        let slow = matches!(self.connection, Connection::Bluetooth | Connection::Phone);
+        let slow = self.is_wireless();
         let built_in = self.connection == Connection::BuiltIn;
         // Digital silence is what a headset sends while it connects. Some inputs never send anything else.
         let patience = Duration::from_secs(if slow { 3 } else { 1 });
@@ -297,6 +300,17 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
         }
     }
 
+    fn is_wireless(&self) -> bool {
+        matches!(self.connection, Connection::Bluetooth | Connection::Phone)
+    }
+
+    /// From the mouth to the time CoreAudio writes on a sample.
+    fn delay(&self) -> Duration {
+        let frames = value::<u32>(self.device, kAudioDevicePropertyLatency, INPUT).unwrap_or(0);
+        let device = Duration::from_nanos(self.converter.nanos(frames as usize)).min(RADIO);
+        if self.is_wireless() { device.max(RADIO) } else { device }
+    }
+
     fn gone(&self) -> String {
         format!("{} was disconnected. Connect it again or choose another microphone.", self.name)
     }
@@ -309,7 +323,7 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
 
     /// The last word is still on its way through the device when somebody lets go of the key.
     fn tail(&mut self) {
-        let asked = nanos(unsafe { AudioGetCurrentHostTime() });
+        let asked = nanos(unsafe { AudioGetCurrentHostTime() }) + self.delay().as_nanos() as u64;
         let until = Instant::now() + TAIL;
         while Instant::now() < until {
             while let Some((block, samples)) = self.ring.next() {
