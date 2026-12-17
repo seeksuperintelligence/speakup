@@ -10,7 +10,7 @@ use crate::{
     theme::{ActiveTheme, MEDIUM, PANEL_RADIUS, PANEL_SIDE, PANEL_TOP, ROW, TITLE, TITLE_BELOW, u},
     widgets::{focus_ring, surface, tip},
 };
-use gpui::{AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
+use gpui::{AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px};
 
 /// A whole page that scrolls: the title line, then `content`, which scrolls under it inside the panel.
 /// For a page that scrolls in its own way (a list, a tracked scroll handle) use `titled` and `scroller`.
@@ -86,13 +86,13 @@ pub fn group(title: impl Into<SharedString>, rows: impl IntoIterator<Item = AnyE
     div().flex().flex_col().pb(u(20.)).child(heading(title, cx).pb(u(8.))).child(lines(surface(cx), rows, cx))
 }
 
-/// `rows` in `container`, one under the other, with a 1 px line between two.
+/// `rows` in `container`, one under the other, with a 1 px line between two. The line lies over the top
+/// of the row below, so a 48 row stays 48 apart from the next, as in the design.
 pub fn lines(container: Div, rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let line = cx.theme().line;
-    container
-        .flex()
-        .flex_col()
-        .children(rows.into_iter().enumerate().map(|(ix, row)| div().when(ix > 0, |el| el.border_t_1().border_color(line)).child(row)))
+    container.flex().flex_col().children(rows.into_iter().enumerate().map(|(ix, row)| {
+        div().relative().child(row).when(ix > 0, |el| el.child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(line)))
+    }))
 }
 
 /// One setting in a box: its name left, its control right, 48 high, 16 in on the left and 14 on the right.
