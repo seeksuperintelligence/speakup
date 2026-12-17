@@ -29,6 +29,27 @@ impl Microphone {
     }
 }
 
+/// Presses the key as `SPEAKUP_KEYS` says, in milliseconds after the model is ready: "0 down, 4000 up".
+#[cfg(feature = "rehearsal")]
+pub fn press_keys(press: impl Fn(super::KeyEvent) + Send + 'static) {
+    use super::KeyEvent;
+    let Ok(keys) = std::env::var("SPEAKUP_KEYS") else { return };
+    std::thread::spawn(move || {
+        let begin = std::time::Instant::now();
+        for key in keys.split(',') {
+            let (at, what) = key.trim().split_once(' ').expect("a time and a key");
+            let at = std::time::Duration::from_millis(at.parse().expect("milliseconds"));
+            std::thread::sleep(at.saturating_sub(begin.elapsed()));
+            press(match what {
+                "down" => KeyEvent::Down,
+                "up" => KeyEvent::Up,
+                "esc" => KeyEvent::Escape,
+                other => panic!("no such key: {other}"),
+            });
+        }
+    });
+}
+
 #[cfg(feature = "rehearsal")]
 mod rehearsal {
     use super::Event;

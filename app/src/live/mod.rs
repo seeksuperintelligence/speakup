@@ -316,6 +316,11 @@ impl Live {
             Event::Ready { load_ms, warm_ms, .. } => {
                 log::info!("the model is ready: {load_ms} ms to load, {warm_ms} ms to warm up");
                 state.engine = EngineState::Ready;
+                #[cfg(feature = "rehearsal")]
+                microphone::press_keys({
+                    let reports = self.reports.clone();
+                    move |key| reports.send(Happened::Key(key))
+                });
             }
             Event::LoadFailed { why, .. } => state.engine = EngineState::Failed(why),
             Event::Unloaded => state.engine = EngineState::Empty,
