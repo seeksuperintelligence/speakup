@@ -417,29 +417,6 @@ impl<S: Scrolls> RenderOnce for Scrollbar<S> {
     }
 }
 
-// --------------------------------------------------------------------------------- small pieces
-
-/// The key cap of the shortcut. `down` is the real key being held.
-pub fn key_cap(label: impl Into<SharedString>, down: bool, theme: &Theme) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .min_w(u(30.))
-        .h(u(30.))
-        .px(u(6.))
-        .rounded(u(8.))
-        .border_1()
-        .border_color(if down { theme.accent_fill } else { theme.line })
-        .bg(if down { theme.accent_fill } else { theme.fill })
-        .text_size(u(15.))
-        .line_height(u(20.))
-        .font_weight(MEDIUM)
-        .text_color(if down { theme.on_accent } else { theme.text })
-        .child(label.into())
-}
-
 // ------------------------------------------------------------------------------------ segments
 
 /// A row of choices with a highlight that slides to the chosen one.

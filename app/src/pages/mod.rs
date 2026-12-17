@@ -73,21 +73,6 @@ pub fn icon_button(id: impl Into<ElementId>, name: Icon, size: f32, tooltip: &'s
         )
 }
 
-/// The old two part line (name, then content) of the pages before the calm design. Only there so they
-/// keep working until each is rebuilt on `page` and `setting`; it goes away with the last of them.
-pub fn row(margin: impl IntoElement, content: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .gap(u(14.))
-        .child(div().flex_none().w(u(150.)).child(margin))
-        .child(div().flex_1().min_w_0().child(content))
-}
-
-/// The old top line of a page. Pages have no title any more, so only the content stays.
-pub fn header(_title: &'static str, content: impl IntoElement) -> Div {
-    div().flex().flex_none().items_center().min_h(u(CONTENT_TOP - TOP)).child(content)
-}
-
 /// Body text in the medium weight, for names and labels.
 pub fn label(text: impl Into<SharedString>) -> Div {
     div().font_weight(MEDIUM).child(text.into())
