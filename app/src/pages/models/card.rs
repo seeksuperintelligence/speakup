@@ -161,6 +161,7 @@ fn frame(shown: &Shown, cx: &mut Context<ModelsPage>) -> Stateful<Div> {
         .id(id)
         .role(Role::Group)
         .aria_label(shown.info.name)
+        .when_some(words::told(shown), |el, told| el.aria_description(told))
         .track_focus(&shown.focus)
         .relative()
         .flex()

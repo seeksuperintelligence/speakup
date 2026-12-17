@@ -23,6 +23,20 @@ pub fn note(info: &ModelInfo, model: &ModelState, doing: Doing, state: &State) -
     })
 }
 
+/// The state a screen reader tells with the card's name, as the tag and the note show it to the eye.
+pub fn told(shown: &super::Shown) -> Option<String> {
+    let tag = match shown.doing {
+        Doing::InUse => Some("In use"),
+        Doing::Starting => Some("Loading"),
+        Doing::Here => Some("Downloaded"),
+        _ => None,
+    };
+    match (tag, shown.note.as_deref()) {
+        (Some(tag), Some(note)) => Some(format!("{tag}, {note}")),
+        (tag, note) => tag.map(str::to_string).or(note.map(str::to_string)),
+    }
+}
+
 /// How far a download is, 0 to 1.
 pub fn fraction(info: &ModelInfo, model: &ModelState) -> f32 {
     match model {
