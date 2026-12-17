@@ -169,6 +169,8 @@ fn main() {
         studio.shot(window.into(), &format!("{look}-welcome"));
     }
 
+    settings(&mut studio);
+
     let since = Instant::now();
     studio.pill(Phase::Opening, "", "", "pill-opening");
     studio.pill(Phase::Listening { since }, "", "", "pill-listening");
@@ -176,4 +178,48 @@ fn main() {
     studio.pill(Phase::Finishing, "Hello, what are you doing? Are you fine?", "", "pill-finishing");
     studio.pill(Phase::Done(Outcome::Typed { words: 8, app: Some("Messages".into()) }), "", "", "pill-done");
     studio.pill(Phase::Problem(Problem::NoMicrophone), "", "", "pill-no-microphone");
+}
+
+/// The Settings page in every state.
+fn settings(studio: &mut Studio) {
+    use speakup_core::{Cleanup, MicChoice, Replacement, catalog::CATALOG};
+    if !studio.filter.is_empty() && !studio.filter.contains("settings") {
+        return;
+    }
+    let device = |uid: &str, name: &str| MicChoice::Device { uid: uid.into(), name: name.into() };
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        // High enough to see the whole page at once.
+        let window = studio.window(theme, (DEFAULT_SIZE.0, 1150.));
+        let any: AnyWindowHandle = window.into();
+        studio.go(window, Section::Settings);
+        studio.set(|state| {
+            state.settings.words = ["Ghostty", "GPUI", "Siddharth"].map(String::from).to_vec();
+            state.settings.replacements = vec![Replacement { said: "my email".into(), write: "me@example.com".into() }];
+            state.settings.mic = device("EarPods", "EarPods Microphone");
+            state.settings.cleanup = Cleanup::Full;
+        });
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(25));
+            studio.cx.advance_clock(Duration::from_millis(50));
+            studio.cx.run_until_parked();
+        }
+        studio.shot(any, &format!("{look}-settings-full"));
+        studio.set(|state| {
+            state.settings.model = Some(CATALOG[1].id.into());
+            state.models[1].state = speakup_core::ModelState::Ready;
+            state.settings.language = Some("de".into());
+            state.settings.mic = device("gone", "Blue Yeti");
+            state.allowed.accessibility = state::Permission::Denied;
+            state.allowed.microphone = state::Permission::Unasked;
+        });
+        studio.shot(any, &format!("{look}-settings-missing"));
+        studio.set(|state| {
+            state.recorder = state::Recorder::Waiting { held: String::new() };
+            state.mics.clear();
+        });
+        studio.shot(any, &format!("{look}-settings-recording"));
+        studio.set(|state| state.recorder = state::Recorder::Refused { tried: "⌘Space".into(), why: "macOS uses this one. Pick another" });
+        studio.shot(any, &format!("{look}-settings-refused"));
+        studio.set(|state| state.recorder = state::Recorder::Off);
+    }
 }
