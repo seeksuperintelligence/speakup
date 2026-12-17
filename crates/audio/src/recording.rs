@@ -370,6 +370,14 @@ fn important() {
     unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
 }
 
+/// What runs on the real time thread, for the test that watches it.
+#[cfg(test)]
+pub fn real_time_call(rate: f64, channels: usize) -> impl FnMut(&Buffers) {
+    let (feed, ring) = ring(rate, channels);
+    std::mem::forget(ring);
+    feed.into_call()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

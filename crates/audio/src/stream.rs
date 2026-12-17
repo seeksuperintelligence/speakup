@@ -171,6 +171,42 @@ unsafe extern "C-unwind" fn heard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    /// Counts what each thread asks memory for, to prove that the real time thread never does.
+    struct Counting;
+
+    thread_local!(static ASKED: Cell<usize> = const { Cell::new(0) });
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let _ = ASKED.try_with(|asked| asked.set(asked.get() + 1));
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, memory: *mut u8, layout: Layout) {
+            let _ = ASKED.try_with(|asked| asked.set(asked.get() + 1));
+            unsafe { System.dealloc(memory, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static MEMORY: Counting = Counting;
+
+    #[test]
+    fn the_real_time_thread_never_asks_for_memory() {
+        let mut samples = vec![0.1f32; 1024];
+        let mut many = vec![0.1f32; 40 * 512];
+        let lists = [[buffer(&mut samples, 2)], [buffer(&mut many, 40)]];
+        let mut call = crate::recording::real_time_call(48_000.0, 2);
+        let before = ASKED.get();
+        // Long enough to fill the ring, which nobody empties here.
+        for round in 0..2_000 {
+            call(&Buffers { buffers: &lists[round % 2], host_time: 1, sample_time: 0.0 });
+        }
+        assert_eq!(ASKED.get(), before);
+    }
 
     fn buffer(samples: &mut [f32], channels: u32) -> AudioBuffer {
         AudioBuffer { mNumberChannels: channels, mDataByteSize: size_of_val(samples) as u32, mData: samples.as_mut_ptr().cast() }
