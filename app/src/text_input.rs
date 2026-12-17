@@ -397,6 +397,12 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Enter arrives here as a new line when nobody else wanted it, and one line cannot hold two.
+        let one_line = new.trim_end_matches(['\n', '\r']).replace(['\n', '\r'], " ");
+        if one_line.is_empty() && !new.is_empty() {
+            return;
+        }
+        let new = one_line.as_str();
         let range = range
             .map(|range| self.range_from_utf16(&range))
             .or(self.marked.take())
