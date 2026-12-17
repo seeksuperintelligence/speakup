@@ -1,0 +1,248 @@
+//! Starts the app and owns what is not a view: the windows, the menu bar item, the pill, the zoom.
+
+use crate::{
+    assets::Assets,
+    demo,
+    pill::Pill,
+    state::{self, Backend, Command, State},
+    status_item::{StatusEvent, StatusItem},
+    text_input,
+    theme::{BASE_REM, Theme},
+    window::{self, MainWindow},
+};
+use speakup_core::Settings;
+use futures::{StreamExt, channel::mpsc};
+use gpui::{
+    ActivationPolicy, App, AppContext as _, Context, Entity, Global, KeyBinding, Menu, MenuItem, QuitMode, TaskExt as _,
+    WindowHandle, WindowingRequest, actions, px,
+};
+
+actions!(
+    speakup,
+    [
+        Quit, Hide, CloseWindow, Minimize, OpenWindow, GoModels, GoHistory, GoSettings, Find, FocusNext,
+        FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording,
+    ]
+);
+
+pub struct Shell {
+    pub main: Option<WindowHandle<MainWindow>>,
+    opening: bool,
+    pub pill: Option<Pill>,
+    pub status: Option<StatusItem>,
+}
+
+/// How to reach the shell from anywhere: `app::shell(cx)`.
+struct GlobalShell(Entity<Shell>);
+impl Global for GlobalShell {}
+
+pub fn shell(cx: &App) -> Entity<Shell> {
+    cx.global::<GlobalShell>().0.clone()
+}
+
+/// The rem size for the current zoom. Every length made with `theme::u` follows it.
+pub fn rem_size(cx: &App) -> f32 {
+    BASE_REM * state::state(cx).read(cx).settings.zoom
+}
+
+/// Makes everything larger or smaller. `None` goes back to the normal size.
+fn zoom(step: Option<f32>, cx: &mut App) {
+    state::change(cx, |settings| {
+        let zoom = step.map_or(1., |step| settings.zoom + step);
+        settings.zoom = (zoom.clamp(0.8, 1.6) * 10.).round() / 10.;
+    });
+    let rem = rem_size(cx);
+    if let Some(main) = shell(cx).read(cx).main {
+        main.update(cx, |view, window, cx| {
+            window.set_rem_size(px(rem));
+            // Row heights changed, and the list remembers the old ones.
+            view.history.read(cx).remeasure();
+            cx.notify();
+        })
+        .ok();
+    }
+}
+
+pub fn run() {
+    let app = gpui_platform::application()
+        .with_assets(Assets)
+        // The app lives in the menu bar, so closing the window does not end it.
+        .with_quit_mode(QuitMode::Explicit)
+        // Start as an accessory (no Dock icon). Without this GPUI shows one for a moment at start.
+        .with_windowing(WindowingRequest::Headless);
+    // Opening the app again from Finder or Spotlight while it runs.
+    app.on_reopen(|cx| shell(cx).update(cx, |shell, cx| shell.open_main(true, cx)));
+    app.run(|cx| {
+        let (settings, backend) = demo::backend();
+        start(settings, backend, cx);
+    });
+}
+
+fn start(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
+    init(settings, backend, cx);
+    let shell = cx.new(|_| Shell { main: None, opening: false, pill: None, status: None });
+    cx.set_global(GlobalShell(shell.clone()));
+    shell.update(cx, Shell::start);
+}
+
+/// Theme, fonts, state, keys and menus: everything the views need. The screenshot tool calls it too.
+pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
+    cx.set_global(Theme::for_appearance(cx.window_appearance()));
+    // New York is part of macOS but hidden from font menus, so it is read from its file.
+    match std::fs::read("/System/Library/Fonts/NewYork.ttf") {
+        Ok(font) => {
+            if let Err(error) = cx.text_system().add_fonts(vec![std::borrow::Cow::Owned(font)]) {
+                log::warn!("New York could not be loaded: {error:#}");
+            }
+        }
+        Err(error) => log::warn!("New York is missing: {error}"),
+    }
+    State::install(settings, backend, cx);
+    text_input::bind_keys(cx);
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-h", Hide, None),
+        KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-m", Minimize, None),
+        KeyBinding::new("cmd-1", GoModels, None),
+        KeyBinding::new("cmd-2", GoHistory, None),
+        KeyBinding::new("cmd-3", GoSettings, None),
+        KeyBinding::new("cmd-,", GoSettings, None),
+        KeyBinding::new("cmd-f", Find, None),
+        KeyBinding::new("tab", FocusNext, None),
+        KeyBinding::new("shift-tab", FocusPrev, None),
+        // "cmd-=" is the key with the plus on it; the second one is for layouts with a real plus key.
+        KeyBinding::new("cmd-=", ZoomIn, None),
+        KeyBinding::new("cmd-+", ZoomIn, None),
+        KeyBinding::new("cmd--", ZoomOut, None),
+        KeyBinding::new("cmd-0", ZoomReset, None),
+    ]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &ZoomIn, cx| zoom(Some(0.1), cx));
+    cx.on_action(|_: &ZoomOut, cx| zoom(Some(-0.1), cx));
+    cx.on_action(|_: &ZoomReset, cx| zoom(None, cx));
+    cx.on_action(|_: &ToggleRecording, cx| toggle(cx));
+    cx.on_action(|_: &OpenWindow, cx| shell(cx).update(cx, |shell, cx| shell.open_main(true, cx)));
+    cx.set_menus([
+        Menu::new("SpeakUp").items([
+            MenuItem::action("Settings…", GoSettings),
+            MenuItem::separator(),
+            MenuItem::action("Hide SpeakUp", Hide),
+            MenuItem::action("Quit SpeakUp", Quit),
+        ]),
+        Menu::new("Edit").items([
+            // Tied to the system's own actions, so they also work in open and save panels.
+            MenuItem::os_action("Undo", text_input::Undo, gpui::OsAction::Undo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", text_input::Cut, gpui::OsAction::Cut),
+            MenuItem::os_action("Copy", text_input::Copy, gpui::OsAction::Copy),
+            MenuItem::os_action("Paste", text_input::Paste, gpui::OsAction::Paste),
+            MenuItem::os_action("Select All", text_input::SelectAll, gpui::OsAction::SelectAll),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Find in History", Find),
+            MenuItem::separator(),
+            MenuItem::action("Bigger Text", ZoomIn),
+            MenuItem::action("Smaller Text", ZoomOut),
+            MenuItem::action("Normal Text", ZoomReset),
+        ]),
+        Menu::new("Window").items([
+            MenuItem::action("Minimize", Minimize),
+            MenuItem::action("Close", CloseWindow),
+        ]),
+    ]);
+}
+
+/// Starts a dictation, or ends the one that is running.
+pub fn toggle(cx: &mut App) {
+    let busy = state::state(cx).read(cx).phase.is_busy();
+    state::act(if busy { Command::Stop } else { Command::Start }, cx);
+}
+
+impl Shell {
+    fn start(&mut self, cx: &mut Context<Self>) {
+        // Clicks on the menu bar item arrive through a channel.
+        let (sender, mut events) = mpsc::unbounded();
+        self.status = StatusItem::new(sender);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = events.next().await {
+                let done = this.update(cx, |this, cx| match event {
+                    StatusEvent::Open => this.open_main(true, cx),
+                    StatusEvent::ToggleRecording => toggle(cx),
+                    StatusEvent::Quit => cx.quit(),
+                });
+                if done.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // The pill and the menu bar icon follow the state.
+        cx.observe(&state::state(cx), |this, state, cx| {
+            let phase = state.read(cx).phase.clone();
+            if let Some(status) = &this.status {
+                status.set_recording(phase.is_busy());
+            }
+            if let Some(pill) = &mut this.pill
+                && let Err(error) = pill.follow(&phase, cx)
+            {
+                log::warn!("pill: {error:#}");
+            }
+        })
+        .detach();
+
+        // The Dock icon goes when the main window closes. The pill does not count.
+        cx.on_window_closed({
+            let this = cx.weak_entity();
+            move |cx, closed| {
+                this.update(cx, |this, cx| {
+                    if this.main.is_some_and(|main| main.window_id() == closed) {
+                        this.main = None;
+                        cx.set_activation_policy(ActivationPolicy::Accessory);
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+
+        let pill = Pill::create(cx);
+        cx.spawn(async move |this, cx| {
+            let pill = pill.await?;
+            this.update(cx, |this, _| this.pill = Some(pill))
+        })
+        .detach_and_log_err(cx);
+
+        self.open_main(true, cx);
+    }
+
+    /// Shows the main window: the one that is open, or a new one.
+    pub fn open_main(&mut self, focus: bool, cx: &mut Context<Self>) {
+        cx.set_activation_policy(ActivationPolicy::Regular);
+        if let Some(main) = self.main {
+            if focus {
+                main.update(cx, |_, window, _| window.activate_window()).ok();
+                cx.activate(true);
+            }
+            return;
+        }
+        if std::mem::replace(&mut self.opening, true) {
+            return; // Two quick clicks must not open two windows.
+        }
+        let opening = window::open(focus, cx);
+        cx.spawn(async move |this, cx| {
+            let main = opening.await;
+            this.update(cx, |this, cx| {
+                this.opening = false;
+                this.main = Some(main?);
+                if focus {
+                    cx.activate(true);
+                }
+                anyhow::Ok(())
+            })?
+        })
+        .detach_and_log_err(cx);
+    }
+}
