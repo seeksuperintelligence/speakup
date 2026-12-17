@@ -46,11 +46,13 @@ pub fn english(code: &str) -> &'static str {
     find(code).filter(|(_, own, english)| own != english).map_or("", |(_, _, english)| english)
 }
 
-/// By the English name, so that every alphabet has an order people can follow.
+/// By the name the list shows first, the way this Mac sorts names in the Finder: "Čeština" with the
+/// C's, and other alphabets after the Latin one.
 pub fn sorted(codes: &[&'static str]) -> Vec<&'static str> {
-    let mut codes = codes.to_vec();
-    codes.sort_by_key(|code| find(code).map_or(*code, |(_, _, english)| english));
-    codes
+    use objc2_foundation::NSString;
+    let mut named: Vec<_> = codes.iter().map(|code| (*code, NSString::from_str(name(code)))).collect();
+    named.sort_by(|(_, a), (_, b)| a.localizedStandardCompare(b).into());
+    named.into_iter().map(|(code, _)| code).collect()
 }
 
 #[cfg(test)]
@@ -65,6 +67,6 @@ mod tests {
         }
         assert_eq!((name("de"), english("de")), ("Deutsch", "German"));
         assert_eq!((name("en"), english("en")), ("English", ""));
-        assert_eq!(sorted(&["de", "cs", "fr"]), ["cs", "fr", "de"]);
+        assert_eq!(sorted(&["fr", "zh", "de", "cs", "en", "ar", "nl"]), ["cs", "de", "en", "fr", "nl", "ar", "zh"]);
     }
 }
