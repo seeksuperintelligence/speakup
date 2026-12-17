@@ -313,10 +313,11 @@ impl PillView {
 
     fn natural_width(&self, look: &Look, window: &Window) -> f32 {
         let inside = match look {
-            Look::Ready => wave::dots_width(11),
-            Look::Listening { words } => {
+            // The microphone is opening: the same pill as for listening, so nothing moves when sound comes.
+            Look::Ready | Look::Listening { .. } => {
+                let words = *look == Look::Listening { words: true };
                 let time = text_width(&look::clock(self.seconds), system(MEDIUM), CLOCK, window);
-                DOT + BETWEEN + if *words { WORDS } else { wave::WIDTH } + BETWEEN + time
+                DOT + BETWEEN + if words { WORDS } else { wave::WIDTH } + BETWEEN + time
             }
             Look::Working => {
                 wave::dots_width(5) + BETWEEN + text_width("Finishing", system(gpui::FontWeight::NORMAL), TEXT, window)
@@ -333,11 +334,12 @@ impl PillView {
     fn draw(&mut self, look: &Look, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let row = div().h_full().flex().items_center().gap(px(BETWEEN)).px(px(SIDE)).whitespace_nowrap();
         match look {
-            Look::Ready => row.child(wave::dots(11, None, white())).into_any_element(),
-            Look::Listening { words } => {
+            Look::Ready | Look::Listening { .. } => {
+                // Grey until the first real sound, and again while the last words are worked out.
                 let listening = matches!(self.phase, Phase::Listening { .. });
                 let dot: Hsla = if listening { rgb(0xff5f57).into() } else { rgba(0xffffff59).into() };
-                let middle = if *words {
+                let time: Hsla = if *look == Look::Ready { rgba(0xffffff73).into() } else { rgb(0xcfd3d6).into() };
+                let middle = if *look == (Look::Listening { words: true }) {
                     self.words(window, cx)
                 } else {
                     self.wave.draw(white(), cx.reduce_motion()).into_any_element()
@@ -349,7 +351,7 @@ impl PillView {
                             .flex_none()
                             .font(system(MEDIUM))
                             .text_size(px(CLOCK))
-                            .text_color(rgb(0xcfd3d6))
+                            .text_color(time)
                             .child(look::clock(self.seconds)),
                     )
                     .into_any_element()
