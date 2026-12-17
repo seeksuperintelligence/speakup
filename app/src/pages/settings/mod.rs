@@ -13,12 +13,12 @@ use crate::{
     assets::{Icon, icon},
     pages::{page, setting},
     state::{self},
-    theme::{ActiveTheme, u},
+    theme::{ActiveTheme, CONTENT_TOP, ROW, u},
     widgets::{Choice, Popup, Scrollbar, Segments, Toggle},
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, IntoElement, Render, ScrollHandle, SharedString, Subscription, Window, div,
-    prelude::*,
+    AnyElement, App, Bounds, Context, Div, Entity, IntoElement, Pixels, Render, ScrollHandle, SharedString, Subscription,
+    Window, canvas, div, point, prelude::*, px,
 };
 use mics::MicList;
 use speakup_core::{Cleanup, Trigger};
@@ -36,10 +36,11 @@ pub struct SettingsPage {
 
 impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let scroll = ScrollHandle::new();
         Self {
-            scroll: ScrollHandle::new(),
-            mics: cx.new(|cx| MicList::new(window, cx)),
-            words: cx.new(|cx| WordsEditor::new(window, cx)),
+            mics: cx.new(|cx| MicList::new(scroll.clone(), window, cx)),
+            words: cx.new(|cx| WordsEditor::new(scroll.clone(), window, cx)),
+            scroll,
             _subs: [
                 cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
                 // Another app is in front now, and it wants its keys back.
@@ -116,6 +117,28 @@ fn value(text: impl Into<SharedString>, chevron: Icon, cx: &App) -> Div {
         .text_color(theme.text_2)
         .child(div().min_w_0().truncate().child(text.into()))
         .child(icon(chevron, 16.).flex_none().text_color(theme.text_quiet))
+}
+
+/// Scrolls the page just enough to show what was opened below a row, without moving that row out of
+/// sight. Put it into the opened part for one frame.
+fn reveal(scroll: ScrollHandle) -> impl IntoElement {
+    canvas(
+        move |bounds: Bounds<Pixels>, window, _| {
+            let view = scroll.bounds();
+            // The row above stays clear of the strip with the tabs.
+            let room = bounds.top() - view.top() - u(CONTENT_TOP + ROW).to_pixels(window.rem_size());
+            let shift = (bounds.bottom() - view.bottom()).min(room);
+            if shift > px(0.) {
+                let offset = scroll.offset();
+                let y = (offset.y - shift).max(-scroll.max_offset().y);
+                scroll.set_offset(point(offset.x, y));
+                window.refresh();
+            }
+        },
+        |_, _, _, _| (),
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The languages of the model in use, when it knows more than one.

@@ -1,6 +1,6 @@
 //! The Microphone row. A click opens every input in place below it, each with a small live level.
 
-use super::value;
+use super::{reveal, value};
 use crate::{
     assets::Icon,
     pages::setting,
@@ -9,7 +9,7 @@ use crate::{
     widgets::{focus_ring, tip},
 };
 use gpui::{
-    App, Context, Div, ElementId, IntoElement, Render, Role, SharedString, Stateful, Subscription, Task, Window, div,
+    App, Context, Div, ElementId, IntoElement, Render, Role, ScrollHandle, SharedString, Stateful, Subscription, Task, Window, div,
     prelude::*,
 };
 use speakup_core::{Connection, Mic, MicChoice};
@@ -27,6 +27,9 @@ pub fn shows_level(mic: &Mic, choice: &MicChoice) -> bool {
 
 pub struct MicList {
     open: bool,
+    /// Just opened: the page scrolls to show it.
+    reveal: bool,
+    scroll: ScrollHandle,
     /// The page is drawn, so the list can be seen when it is open.
     on_screen: bool,
     /// The level of each input as last drawn.
@@ -45,9 +48,11 @@ struct Drawn {
 }
 
 impl MicList {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             open: false,
+            reveal: false,
+            scroll,
             on_screen: false,
             heard: HashMap::new(),
             watching: false,
@@ -71,6 +76,7 @@ impl MicList {
 
     pub(super) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = !self.open;
+        self.reveal = self.open;
         self.follow(window.is_window_active(), cx);
         cx.notify();
     }
@@ -191,6 +197,7 @@ fn chosen(choice: &MicChoice, mic: &Mic) -> bool {
 impl Render for MicList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
+        let reveal = std::mem::take(&mut self.reveal).then(|| reveal(self.scroll.clone()));
         window.use_keyed_state("drawn", cx, {
             let list = this.downgrade();
             move |window, cx| {
@@ -277,6 +284,8 @@ impl Render for MicList {
         div().child(row).child(
             div()
                 .id("microphones")
+                .relative()
+                .children(reveal)
                 .role(Role::RadioGroup)
                 .aria_label("Microphone")
                 .flex()

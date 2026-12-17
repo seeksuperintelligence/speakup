@@ -1,7 +1,7 @@
 //! "My words": names that must be spelled right, and what to write for something that was said. The row
 //! shows how many there are, and opens the editor in place below it.
 
-use super::value;
+use super::{reveal, value};
 use crate::{
     assets::Icon,
     pages::setting,
@@ -10,7 +10,7 @@ use crate::{
     theme::{ActiveTheme, RADIUS, u},
     widgets::{Button, ButtonKind, focus_ring},
 };
-use gpui::{App, Context, Div, Entity, Focusable, IntoElement, Render, Role, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{App, Context, Div, Entity, Focusable, IntoElement, Render, Role, ScrollHandle, SharedString, Subscription, Window, div, prelude::*};
 use speakup_core::{Replacement, Settings};
 
 /// A line with a text field in it.
@@ -18,6 +18,9 @@ const LINE: f32 = 40.;
 
 pub struct WordsEditor {
     open: bool,
+    /// Just opened: the page scrolls to show it.
+    reveal: bool,
+    scroll: ScrollHandle,
     word: Entity<TextInput>,
     said: Entity<TextInput>,
     write: Entity<TextInput>,
@@ -25,7 +28,7 @@ pub struct WordsEditor {
 }
 
 impl WordsEditor {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let word = cx.new(|cx| TextInput::new("Add a name or a term", window, cx));
         let said = cx.new(|cx| TextInput::new("my email", window, cx));
         let write = cx.new(|cx| TextInput::new("me@example.com", window, cx));
@@ -36,7 +39,7 @@ impl WordsEditor {
             cx.subscribe(&write, |_, _, _: &Changed, cx| cx.notify()),
             cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
         ];
-        Self { open: false, word, said, write, _subs }
+        Self { open: false, reveal: false, scroll, word, said, write, _subs }
     }
 
     fn add_word(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,6 +133,7 @@ impl Render for WordsEditor {
                 .child(value(count, if self.open { Icon::ChevronDown } else { Icon::ChevronRight }, cx))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open = !this.open;
+                    this.reveal = this.open;
                     if this.open {
                         let focus = this.word.focus_handle(cx);
                         window.focus(&focus, cx);
@@ -178,7 +182,10 @@ impl Render for WordsEditor {
                 )
         });
 
+        let reveal = std::mem::take(&mut self.reveal).then(|| reveal(self.scroll.clone()));
         let editor = div()
+            .relative()
+            .children(reveal)
             .flex()
             .flex_col()
             .pb(u(8.))
