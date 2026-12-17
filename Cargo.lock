@@ -4955,7 +4955,11 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "speakup-audio",
  "speakup-core",
+ "speakup-mac",
+ "speakup-speech",
+ "speakup-store",
  "speakup-text",
  "unicode-segmentation",
 ]

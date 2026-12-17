@@ -8,7 +8,11 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+speakup-audio = { path = "crates/audio" }
 speakup-core = { path = "crates/core" }
+speakup-mac = { path = "crates/mac" }
+speakup-speech = { path = "crates/speech" }
+speakup-store = { path = "crates/store" }
 speakup-text = { path = "crates/text" }
 anyhow = "1"
 log = "0.4"
