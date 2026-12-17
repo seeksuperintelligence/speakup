@@ -13,11 +13,11 @@ pub const MIN_SIZE: (f32, f32) = theme::WINDOW_MIN;
 /// The scales cmd + and cmd - step through. The automatic one is never below 1.
 pub const STEPS: [f32; 9] = [0.86, 0.93, 1., 1.09, 1.17, 1.27, 1.36, 1.46, 1.6];
 
-/// The scale that makes the 15 pt text look like 13 pt on a classic 109 ppi display, on this display.
-/// On a MacBook at its default resolution that is 1. With "More Space" the points are smaller, so it grows.
+/// The scale that makes the 14 pt design text look like 15 pt on a classic 109 ppi display, on this
+/// display: about 1.09 there, 1.17 on a MacBook at its default, more with "More Space", where points are smaller.
 pub fn automatic_scale(points_per_inch: Option<f32>) -> f32 {
     let Some(ppi) = points_per_inch else { return 1. };
-    let wanted = 13. * (ppi / 109.).sqrt() / 14.;
+    let wanted = 15. * (ppi / 109.).sqrt() / 14.;
     nearest(wanted.max(1.))
 }
 
@@ -110,11 +110,10 @@ mod tests {
     #[test]
     fn the_scale_follows_the_size_of_a_point() {
         assert_eq!(automatic_scale(None), 1.);
-        // A 27 inch display at 2560 x 1440, and a MacBook Pro 14 at its default.
-        assert_eq!(automatic_scale(Some(109.)), 1.);
-        assert_eq!(automatic_scale(Some(127.)), 1.);
-        // The same MacBook with "More Space".
-        assert_eq!(automatic_scale(Some(152.)), 1.09);
+        // A 27 inch display at 2560 x 1440, a MacBook at its default, and the same with "More Space".
+        assert_eq!(automatic_scale(Some(109.)), 1.09);
+        assert_eq!(automatic_scale(Some(134.)), 1.17);
+        assert_eq!(automatic_scale(Some(196.)), 1.46);
         assert_eq!(automatic_scale(Some(400.)), 1.6);
     }
 
