@@ -64,6 +64,8 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     text: SharedString,
     placeholder: SharedString,
+    /// What a screen reader calls it. The placeholder is an example, not a name.
+    name: Option<SharedString>,
     selection: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
@@ -86,6 +88,11 @@ impl Focusable for TextInput {
 }
 
 impl TextInput {
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
     pub fn new(placeholder: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle().tab_index(0).tab_stop(true);
         let _focus = [
@@ -100,6 +107,7 @@ impl TextInput {
             focus_handle,
             text: "".into(),
             placeholder: placeholder.into(),
+            name: None,
             selection: 0..0,
             reversed: false,
             marked: None,
@@ -472,7 +480,7 @@ impl Render for TextInput {
         div()
             .id("field") // the role below needs an id
             .role(Role::TextInput)
-            .aria_label(self.placeholder.clone())
+            .aria_label(self.name.clone().unwrap_or_else(|| self.placeholder.clone()))
             .aria_value(self.text.clone())
             .flex_1()
             .min_w_0()

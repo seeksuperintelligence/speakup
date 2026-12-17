@@ -22,8 +22,8 @@ pub struct WordsEditor {
 impl WordsEditor {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let word = cx.new(|cx| TextInput::new("Add a name or a term", window, cx));
-        let said = cx.new(|cx| TextInput::new("my email", window, cx));
-        let write = cx.new(|cx| TextInput::new("me@example.com", window, cx));
+        let said = cx.new(|cx| TextInput::new("my email", window, cx).named("When I say"));
+        let write = cx.new(|cx| TextInput::new("me@example.com", window, cx).named("Write"));
         // The Add buttons come and go with the text.
         let _subs = [
             cx.subscribe(&word, |_, _, _: &Changed, cx| cx.notify()),

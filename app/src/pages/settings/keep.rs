@@ -63,7 +63,7 @@ pub fn rows(ask: Option<Ask>, cx: &mut Context<SettingsPage>) -> Vec<AnyElement>
         _ => rows.push(
             setting(
                 "Delete everything",
-                Button::new("delete-all").label("Delete").on_click(cx.listener(|page, _, _, cx| {
+                Button::new("delete-all").label("Delete").name("Delete everything").on_click(cx.listener(|page, _, _, cx| {
                     page.ask = Some(Ask::All);
                     cx.notify();
                 })),

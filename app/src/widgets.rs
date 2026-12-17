@@ -158,13 +158,19 @@ pub struct Button {
     label: Option<SharedString>,
     icon: Option<Icon>,
     tip: Option<(SharedString, Option<&'static str>)>,
+    /// What a screen reader says, when the word on it alone does not tell what it does.
+    name: Option<SharedString>,
     width: Option<f32>,
     on_click: Option<OnClick>,
 }
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), kind: ButtonKind::Plain, label: None, icon: None, tip: None, width: None, on_click: None }
+        Self { id: id.into(), kind: ButtonKind::Plain, label: None, icon: None, tip: None, name: None, width: None, on_click: None }
+    }
+    pub fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
@@ -202,7 +208,7 @@ impl RenderOnce for Button {
             ButtonKind::Plain => (theme.fill, theme.fill_hover, theme.fill_active, theme.text),
             ButtonKind::Quiet => (theme.fill.opacity(0.), theme.fill, theme.fill_active, theme.text_2),
         };
-        let name = self.label.clone().or_else(|| self.tip.as_ref().map(|(text, _)| text.clone()));
+        let name = self.name.clone().or_else(|| self.label.clone()).or_else(|| self.tip.as_ref().map(|(text, _)| text.clone()));
         div()
             .id(self.id)
             .role(Role::Button)

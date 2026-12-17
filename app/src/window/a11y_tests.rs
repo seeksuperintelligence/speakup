@@ -46,6 +46,10 @@ fn the_settings_page_names_its_choices(cx: &mut TestAppContext) {
     every_control_has_a_name(&nodes);
     assert_eq!(find(&nodes, "RadioGroup", "To talk")["role"], "RadioGroup");
     assert_eq!(find(&nodes, "RadioGroup", "Keep")["role"], "RadioGroup");
+    // Named by what they do, not by the word on them or the example in them.
+    assert_eq!(find(&nodes, "Button", "Delete everything")["on_action"][0], "Click");
+    find(&nodes, "TextInput", "When I say");
+    find(&nodes, "TextInput", "Write");
 }
 
 #[gpui::test]
