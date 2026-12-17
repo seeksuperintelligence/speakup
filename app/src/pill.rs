@@ -14,6 +14,8 @@ use crate::{
     theme::MEDIUM,
 };
 use anyhow::{Context as _, Result};
+use objc2::rc::Retained;
+use objc2_app_kit::NSWindow;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, BoxShadow, Context, Font, FontFeatures, Hsla, IntoElement, Render,
     SharedString, Subscription, Task, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -518,8 +520,13 @@ impl Render for PillView {
 }
 
 /// The window around the view.
+///
+/// AppKit reports a change of style, frame or order to GPUI at once, and GPUI needs the App for that.
+/// Inside `update` the App is already borrowed, so GPUI would log "RefCell already borrowed" and drop
+/// the event. That is why every such call on `native` runs from a task of its own, after the borrow ends.
 pub struct Pill {
     window: WindowHandle<PillView>,
+    native: Retained<NSWindow>,
     shown: bool,
     hiding: Option<Task<()>>,
     /// Lets clicks through beside the pill while it has a button.
@@ -548,14 +555,10 @@ impl Pill {
         let opening = cx.open_window(options, |_, cx| cx.new(PillView::new));
         cx.spawn(async move |cx| {
             let window = opening.await?;
-            cx.update(|cx| {
-                window.update(cx, |_, window, _| {
-                    let native = mac::ns_window(window).context("the pill has no NSWindow")?;
-                    mac::make_overlay(&native);
-                    anyhow::Ok(())
-                })
-            })??;
-            Ok(Pill { window, shown: false, hiding: None, pointer: None })
+            let native = cx.update(|cx| window.update(cx, |_, window, _| mac::ns_window(window)))?;
+            let native = native.context("the pill has no NSWindow")?;
+            mac::make_overlay(&native);
+            Ok(Pill { window, native, shown: false, hiding: None, pointer: None })
         })
     }
 
@@ -565,11 +568,7 @@ impl Pill {
         if button != self.pointer.is_some() {
             self.pointer = button.then(|| self.watch_pointer(cx));
             if !button {
-                self.window.update(cx, |_, window, _| {
-                    if let Some(native) = mac::ns_window(window) {
-                        mac::let_clicks_through(&native, true);
-                    }
-                })?;
+                mac::let_clicks_through(&self.native, true);
             }
         }
         let wanted = look::shows(phase);
@@ -577,62 +576,54 @@ impl Pill {
             return Ok(());
         }
         self.shown = wanted;
-        if wanted { self.show(cx) } else { self.hide(cx) }
+        if wanted {
+            self.show(cx);
+        } else {
+            self.hide(cx);
+        }
+        Ok(())
     }
 
     /// The window is larger than the pill. A window that takes clicks takes them everywhere, so it does
     /// so only while the pointer is over the button: a click anywhere else goes to what is below.
     fn watch_pointer(&self, cx: &mut App) -> Task<()> {
-        let pill = self.window;
+        let (pill, native) = (self.window, self.native.clone());
         cx.spawn(async move |cx| {
             loop {
-                let there = cx.update(|cx| {
-                    pill.update(cx, |view, window, _| {
-                        if let Some(native) = mac::ns_window(window) {
-                            let over = view.button_at(mac::pointer_from_middle(&native), window);
-                            mac::let_clicks_through(&native, !over);
-                        }
-                    })
-                });
-                if there.is_err() {
+                let pointer = mac::pointer_from_middle(&native);
+                let Ok(over) = cx.update(|cx| pill.update(cx, |view, window, _| view.button_at(pointer, window))) else {
                     return;
-                }
+                };
+                mac::let_clicks_through(&native, !over);
                 cx.background_executor().timer(Duration::from_millis(30)).await;
             }
         })
     }
 
-    fn show(&mut self, cx: &mut App) -> Result<()> {
+    fn show(&mut self, cx: &mut App) {
         self.hiding = None; // Cancels an `orderOut` that is still waiting.
         cx.set_reduce_motion(mac::reduce_motion());
-        self.window.update(cx, |_, window, _| {
-            let native = mac::ns_window(window).context("the pill has no NSWindow")?;
+        let native = self.native.clone();
+        // A task, so the move and the order happen after the App is free again (see `Pill`). It runs
+        // on the next turn of the main thread, well before the next frame.
+        cx.spawn(async move |_| {
             if let Some(screen) = mac::active_screen() {
                 let gap = (GAP - (WINDOW.1 - PILL_HEIGHT) / 2.) as f64;
                 mac::place_bottom_center(&native, &screen, WINDOW.0 as f64, WINDOW.1 as f64, gap);
             }
             mac::show_without_focus(&native);
-            Ok(())
-        })?
+        })
+        .detach();
     }
 
-    fn hide(&mut self, cx: &mut App) -> Result<()> {
-        let window = self.window;
+    fn hide(&mut self, cx: &mut App) {
+        let (window, native) = (self.window, self.native.clone());
         self.hiding = Some(cx.spawn(async move |cx| {
             cx.background_executor().timer(HIDE_AFTER).await;
-            cx.update(|cx| {
-                window
-                    .update(cx, |view, window, _| {
-                        // Also when no frame came to finish the fade, for example on a locked screen.
-                        view.gone();
-                        if let Some(native) = mac::ns_window(window) {
-                            mac::hide(&native);
-                        }
-                    })
-                    .ok();
-            });
+            // Also when no frame came to finish the fade, for example on a locked screen.
+            cx.update(|cx| window.update(cx, |view, _, _| view.gone()).ok());
+            mac::hide(&native);
         }));
-        Ok(())
     }
 }
 
