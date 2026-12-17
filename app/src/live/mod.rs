@@ -366,7 +366,7 @@ impl Live {
         if state.allowed.accessibility != Permission::Granted {
             self.keys = None;
             state.recorder = Recorder::Off;
-        } else if self.keys.is_none() {
+        } else if self.keys.is_none() && !scripted_keys() {
             let reports = self.reports.clone();
             match Keys::start(state.settings.shortcut.clone(), move |event| reports.send(Happened::Key(event))) {
                 Ok(keys) => self.keys = Some(keys),
@@ -434,6 +434,12 @@ impl Live {
         self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
         Deleted::put_aside(&mut state.deleted, gone, None);
     }
+}
+
+/// A rehearsal's keys come from `SPEAKUP_KEYS` alone. The real keyboard belongs to the person at the
+/// Mac, and their Esc would end the rehearsal's dictation.
+fn scripted_keys() -> bool {
+    cfg!(feature = "rehearsal") && std::env::var_os("SPEAKUP_KEYS").is_some()
 }
 
 /// The app keeps the model loaded. A rehearsal can set `SPEAKUP_UNLOAD_AFTER=<ms>` to test that the
