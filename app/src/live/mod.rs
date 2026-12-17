@@ -5,6 +5,7 @@
 //! changes, and no lock around it.
 
 mod gesture;
+mod lights;
 mod microphone;
 mod settings;
 mod talk;
@@ -17,6 +18,7 @@ use futures::{
     channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
 };
 use gesture::Gesture;
+use lights::Lights;
 use gpui::{BackgroundExecutor, Context};
 use microphone::Microphone;
 use speakup_audio as audio;
@@ -106,6 +108,8 @@ pub struct Live {
     shown: u64,
     /// Free space will be measured again soon.
     disk_later: bool,
+    /// The light behind new words.
+    lights: Lights,
 }
 
 /// Everything that has to work before there is a window. The settings come first, because the window needs them.
@@ -154,6 +158,7 @@ pub fn backend(dir: &Path) -> Result<(Settings, Box<dyn Backend>)> {
         looking_for: 0,
         shown: 0,
         disk_later: false,
+        lights: Lights::default(),
     };
     Ok((settings, Box::new(live)))
 }
@@ -275,7 +280,7 @@ impl Live {
     /// Brings the reports of the other threads to the main thread.
     fn listen(&mut self, cx: &mut Context<State>) {
         let Some(mut receiver) = self.receiver.take() else { return };
-        let inbox = self.inbox.clone();
+        let (inbox, lights) = (self.inbox.clone(), self.lights.clone());
         cx.spawn(async move |state, cx| {
             while let Some(first) = receiver.next().await {
                 inbox.borrow_mut().push_back(first);
@@ -286,6 +291,7 @@ impl Live {
                 if state.update(cx, |state, cx| state.happened(cx)).is_err() {
                     return;
                 }
+                lights.shine();
             }
         })
         .detach();

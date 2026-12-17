@@ -300,7 +300,9 @@ impl Live {
     pub(super) fn place(&mut self, id: u64, place: Place, typist: Typist, state: &mut State) {
         let Some(take) = self.take(id) else { return };
         // A rehearsal also runs while the screen is locked, where the password field has the keyboard.
-        let place = if cfg!(feature = "rehearsal") && std::env::var_os("SPEAKUP_KEYS").is_some() { Place::NotAllowed } else { place };
+        // With `SPEAKUP_TARGET` it types into the test's own window in the background.
+        let locked = std::env::var_os("SPEAKUP_KEYS").is_some() && std::env::var_os("SPEAKUP_TARGET").is_none();
+        let place = if cfg!(feature = "rehearsal") && locked { Place::NotAllowed } else { place };
         let place = match place {
             Place::Field { app, joins_word, mid_sentence } => {
                 take.entry.app = app;
@@ -314,6 +316,11 @@ impl Live {
             Place::Nowhere { .. } | Place::NotAllowed => Where::Clipboard,
         };
         let in_field = matches!(place, Where::Field(_));
+        let settings = &state.settings;
+        // The light and the even letters are motion, so Reduce Motion turns off both.
+        if in_field && settings.live && settings.glow && !crate::mac::reduce_motion() {
+            typist.glow(true);
+        }
         take.typist = Some(typist);
         take.settle(place, &state.settings);
         if self.is_newest(id) {
@@ -324,8 +331,14 @@ impl Live {
     }
 
     pub(super) fn typing(&mut self, id: u64, event: TypistEvent, state: &mut State) {
+        match event {
+            TypistEvent::Lit { word, caret } => return self.lights.word(word, caret),
+            // The lights would stay over another app's window.
+            TypistEvent::Paused { .. } => self.lights.clear(),
+            TypistEvent::Resumed => {}
+        }
         // While another app is in front the words wait, and the pill shows them instead.
-        if self.is_newest(id) && !matches!(event, TypistEvent::Lit { .. }) {
+        if self.is_newest(id) {
             state.typing_live = matches!(event, TypistEvent::Resumed) && state.settings.live;
         }
     }
@@ -541,6 +554,7 @@ impl Live {
             self.engine.end();
         }
         self.keep_or_forget(id, state);
+        self.lights.clear();
         self.play(Tick::Cancel, state);
         self.done(Outcome::Cancelled, state);
     }
