@@ -17,6 +17,10 @@ shots = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_a
 name = "glow"
 required-features = ["rehearsal"]
 
+[[example]]
+name = "live_models"
+required-features = ["shots", "rehearsal"]
+
 [[bin]]
 name = "shots"
 required-features = ["shots"]
