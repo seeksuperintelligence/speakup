@@ -34,19 +34,27 @@ pub fn surface(cx: &App) -> gpui::Div {
 }
 
 /// One row of a box that is drawn in parts, such as a row of a virtual list: the first part has the
-/// top corners and the top edge, the last one the bottom ones, and every other part a line above it.
-/// GPUI has one colour per border, so these lines are the edge's colour rather than `line`.
+/// top corners, the top edge and the highlight, the last one the bottom corners, edge and shadow, and
+/// every other part a 1 px `line` over its top, inside the edges. Give those parts 1 more at the top.
 pub fn surface_part(first: bool, last: bool, cx: &App) -> gpui::Div {
     let theme = *cx.theme();
     let corner = u(BOX_RADIUS);
+    let shadow = match (first, last) {
+        (true, true) => raised(&theme),
+        (true, false) => vec![highlight(&theme)],
+        (false, true) => vec![under(&theme)],
+        (false, false) => Vec::new(),
+    };
     div()
         .relative()
         .bg(theme.surface)
         .border_l_1()
         .border_r_1()
-        .border_t_1()
         .border_color(theme.surface_border)
-        .when(first, |el| el.rounded_t(corner).shadow(vec![highlight(&theme)]))
+        .shadow(shadow)
+        // GPUI has one colour per border, so the line between rows is a child rather than the top edge.
+        .when(first, |el| el.border_t_1().rounded_t(corner))
+        .when(!first, |el| el.child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(theme.line)))
         .when(last, |el| el.border_b_1().rounded_b(corner))
 }
 
@@ -57,8 +65,13 @@ fn highlight(theme: &Theme) -> BoxShadow {
 
 /// The highlight and a small soft shadow under boxes and buttons.
 pub fn raised(theme: &Theme) -> Vec<BoxShadow> {
-    let under = if theme.dark { gpui::black().opacity(0.31) } else { gpui::black().opacity(0.05) };
-    vec![highlight(theme), BoxShadow { color: under, offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]
+    vec![highlight(theme), under(theme)]
+}
+
+/// The small soft shadow under a raised thing.
+fn under(theme: &Theme) -> BoxShadow {
+    let color = if theme.dark { gpui::black().opacity(0.31) } else { gpui::black().opacity(0.05) };
+    BoxShadow { color, offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }
 }
 
 /// Quick and without wobble: damping ratio just under 1.
