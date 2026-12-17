@@ -115,10 +115,11 @@ pub fn card(shown: Shown, height: f32, narrow: bool, cx: &mut Context<ModelsPage
                 .items_center()
                 .gap(u(8.))
                 .child(div().flex_1().min_w_0().text_size(u(16.)).line_height(u(22.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).truncate().child(info.name))
-                // The 28 square to hit reaches 2 past the padding, so the arrow's ink lines up with the buttons.
+                // The row is 24 high, as the design's 24 link box makes it; the 28 square to hit reaches 2
+                // above and below.
                 .child(
                     icon_button("page", Icon::ArrowOut, 14., "Open on Hugging Face", cx)
-                        .my(u(-3.))
+                        .my(u(-2.))
                         .mr(u(-6.))
                         .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
                 ),
