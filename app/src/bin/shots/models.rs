@@ -69,7 +69,9 @@ pub fn draw(studio: &mut Studio) {
 
         studio.set(|state| {
             rest(state);
-            set(state, 2, ModelState::Failed { done: 300_000_000, why: "The connection dropped".into() });
+            let bytes = state.models[1].info.bytes;
+            set(state, 1, ModelState::Waiting { done: bytes * 43 / 100 });
+            set(state, 2, ModelState::Failed { done: 300_000_000, why: "No connection. Try again when online".into() });
             state.engine = Engine::Failed("The file could not be read, try again".into());
         });
         shot(studio, "failed");
