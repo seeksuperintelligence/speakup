@@ -1,7 +1,7 @@
 //! One recording: from the real time thread through a ring to 16 kHz pieces on a private thread.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -106,6 +106,9 @@ impl Drop for Recording {
     }
 }
 
+/// No rate change is waiting.
+const NO_CHANGE: u64 = u64::MAX;
+
 const OPENING: u8 = 0;
 const REPORTING: u8 = 1;
 const STOPPED: u8 = 2;
@@ -143,6 +146,7 @@ struct Feed {
     samples: Producer<f32>,
     blocks: Producer<Block>,
     dropped: Arc<AtomicU64>,
+    pushed: Arc<AtomicU64>,
 }
 
 /// The other end, on the private thread.
@@ -150,14 +154,18 @@ struct Ring {
     samples: Consumer<f32>,
     blocks: Consumer<Block>,
     dropped: Arc<AtomicU64>,
+    /// How many blocks the real time thread put in, and how many came out here. A rate change sits between two.
+    pushed: Arc<AtomicU64>,
+    popped: u64,
     scratch: Vec<f32>,
 }
 
 fn ring(rate: f64, channels: usize) -> (Feed, Ring) {
     let (samples, samples_out) = RingBuffer::new((rate as usize * channels.clamp(1, MAX_CHANNELS) * RING_SECONDS).min(RING_SAMPLES));
     let (blocks, blocks_out) = RingBuffer::new(BLOCKS);
-    let dropped = Arc::new(AtomicU64::new(0));
-    (Feed { samples, blocks, dropped: dropped.clone() }, Ring { samples: samples_out, blocks: blocks_out, dropped, scratch: Vec::new() })
+    let (dropped, pushed) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let feed = Feed { samples, blocks, dropped: dropped.clone(), pushed: pushed.clone() };
+    (feed, Ring { samples: samples_out, blocks: blocks_out, dropped, pushed, popped: 0, scratch: Vec::new() })
 }
 
 impl Feed {
@@ -189,13 +197,24 @@ impl Feed {
         };
         chunk.fill_from_iter(samples);
         // The samples are in the ring before the block that announces them.
-        let _ = self.blocks.push(block);
+        if self.blocks.push(block).is_ok() {
+            self.pushed.fetch_add(1, Ordering::Release);
+        }
     }
 }
 
 impl Ring {
     fn next(&mut self) -> Option<(Block, &[f32])> {
+        self.next_until(NO_CHANGE)
+    }
+
+    /// Only the blocks that came in before block number `until`.
+    fn next_until(&mut self, until: u64) -> Option<(Block, &[f32])> {
+        if self.popped >= until {
+            return None;
+        }
         let block = self.blocks.pop().ok()?;
+        self.popped += 1;
         self.scratch.resize(block.frames * block.channels, 0.0);
         self.samples.pop_entire_slice(&mut self.scratch).ok()?;
         Some((block, &self.scratch))
@@ -237,10 +256,12 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
     /// Until `stop`, or until the input is lost: then with the reason. Turns the microphone off at the end.
     fn listen(&mut self, stream: Stream, phase: &Phase, started: &mut bool) -> Option<String> {
         // Bluetooth headsets change their sample rate while they open.
-        let changed = Arc::new(AtomicBool::new(false));
-        let (flag, worker) = (changed.clone(), std::thread::current());
+        // The blocks already in the ring then were recorded at the old rate: the listener notes how many there were.
+        let changed = Arc::new(AtomicU64::new(NO_CHANGE));
+        let (flag, pushed, worker) = (changed.clone(), self.ring.pushed.clone(), std::thread::current());
         let _listener = Listener::new(self.device, kAudioDevicePropertyNominalSampleRate, GLOBAL, move || {
-            flag.store(true, Ordering::Release);
+            // A second change before the first was seen keeps the earlier mark, so no old block gets the new rate.
+            let _ = flag.compare_exchange(NO_CHANGE, pushed.load(Ordering::Acquire), Ordering::AcqRel, Ordering::Acquire);
             worker.unpark();
         });
         let turned_on = turn_on(stream);
@@ -258,23 +279,27 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
             if let Ok(Err(error)) = turned_on.result.try_recv() {
                 return Some(if is_alive(self.device) { format!("{}: {error}", self.name) } else { self.gone() });
             }
-            if changed.swap(false, Ordering::AcqRel) {
-                self.follow_rate();
-            }
-            while let Some((block, samples)) = self.ring.next() {
-                (heard, limit) = (Instant::now(), SILENT_FOR);
-                let first = *first.get_or_insert(heard);
-                let sound = samples.iter().any(|s| *s != 0.0);
-                sounded = if sound { heard } else { sounded.max(first) };
-                if !*started && (sound || (first.elapsed() > patience && !built_in)) {
-                    if !phase.report() {
-                        return None;
-                    }
-                    *started = true;
-                    (self.on_event)(Event::Started);
+            let change = changed.swap(NO_CHANGE, Ordering::AcqRel);
+            // First what came at the old rate, then the new rate, then the rest.
+            for until in [change, NO_CHANGE] {
+                if until == NO_CHANGE && change != NO_CHANGE {
+                    self.follow_rate();
                 }
-                if *started {
-                    self.converter.push(&block, samples);
+                while let Some((block, samples)) = self.ring.next_until(until) {
+                    (heard, limit) = (Instant::now(), SILENT_FOR);
+                    let first = *first.get_or_insert(heard);
+                    let sound = samples.iter().any(|s| *s != 0.0);
+                    sounded = if sound { heard } else { sounded.max(first) };
+                    if !*started && (sound || (first.elapsed() > patience && !built_in)) {
+                        if !phase.report() {
+                            return None;
+                        }
+                        *started = true;
+                        (self.on_event)(Event::Started);
+                    }
+                    if *started {
+                        self.converter.push(&block, samples);
+                    }
                 }
             }
             if phase.is_stopped() {
@@ -427,6 +452,33 @@ mod tests {
             assert!(samples.len() == 500 && samples.iter().all(|s| *s == round as f32));
         }
         assert!(ring.next().is_none());
+    }
+
+    /// A fake headset: 300 ms at 48 kHz, then it says 16 kHz while those blocks still wait in the ring, then 300 ms
+    /// at 16 kHz. Every block must be read at the rate it was recorded at, so out come 600 ms at 16 kHz.
+    #[test]
+    fn a_rate_change_reads_the_old_blocks_at_the_old_rate() {
+        let (mut feed, mut ring) = ring(48_000.0, 1);
+        let out = std::cell::Cell::new(0usize);
+        let mut converter = Converter::new(48_000.0, |piece: &[f32]| out.set(out.get() + piece.len()));
+        for _ in 0..3 {
+            feed.push(block(4_800, 1), std::iter::repeat_n(0.1, 4_800));
+        }
+        // What the rate listener notes when the headset says it changed.
+        let mark = feed.pushed.load(Ordering::Acquire);
+        for _ in 0..3 {
+            feed.push(block(1_600, 1), std::iter::repeat_n(0.1, 1_600));
+        }
+        while let Some((block, samples)) = ring.next_until(mark) {
+            converter.push(&block, samples);
+        }
+        converter.set_rate(16_000.0);
+        while let Some((block, samples)) = ring.next() {
+            converter.push(&block, samples);
+        }
+        converter.finish();
+        let got = out.get();
+        assert!(got.abs_diff(9_600) <= 32, "got {got} samples at 16 kHz, said were 9600");
     }
 
     #[test]
