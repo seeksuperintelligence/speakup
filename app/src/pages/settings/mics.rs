@@ -196,7 +196,8 @@ impl Render for MicList {
         let away = match choice {
             MicChoice::Device { name, .. } if choice.is_away(mics) => Some(
                 self.line("away", true, name.clone().into(), choice.clone(), cx).py(u(7.)).items_start().child(
-                    div().min_w_0().child(quiet(name.clone().into()).truncate()).child(quiet(
+                    // Two pixels up, so that the mark sits in the middle of the first line.
+                    div().mt(u(-2.)).min_w_0().child(quiet(name.clone().into()).truncate()).child(quiet(
                         match in_use {
                             Some(mic) => format!("Not connected, using {}", mic.name),
                             None => "Not connected".into(),
@@ -264,7 +265,7 @@ impl Render for MicList {
                 )
             })
             .when(bluetooth, |el| {
-                el.child(quiet("Using a Bluetooth microphone makes music on it sound worse.".into()).py(u(6.)))
+                el.child(quiet("A Bluetooth microphone makes music on it sound worse.".into()).py(u(6.)))
             })
     }
 }

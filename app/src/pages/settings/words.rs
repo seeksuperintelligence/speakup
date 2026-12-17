@@ -169,7 +169,7 @@ impl Render for WordsEditor {
             .child(
                 line()
                     .child(quiet("When I say"))
-                    .child(field(&self.said, window, cx))
+                    .child(field(&self.said, window, cx).flex_none().w(u(110.)))
                     .child(quiet("write"))
                     .child(field(&self.write, window, cx))
                     .when(adding_pair, |el| {
