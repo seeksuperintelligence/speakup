@@ -28,7 +28,8 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
             .min_w_0()
             .when(!first, |el| el.border_l_1().border_color(theme.panel_border).pl(u(18.)))
             .child(div().text_size(u(17.)).line_height(u(24.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).truncate().child(value))
-            .child(div().text_size(u(13.)).line_height(u(18.)).text_color(theme.text_quiet).child(name))
+            // The design's label is 13 text on a 15/20 line, so its line is 20 high and it sits a little low on it.
+            .child(div().h(u(20.)).pt(u(2.)).text_size(u(13.)).line_height(u(18.)).text_color(theme.text_quiet).child(name))
     };
     let (languages, languages_name) = words::languages(info);
 

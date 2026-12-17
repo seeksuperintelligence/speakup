@@ -21,7 +21,7 @@ use speakup_core::{ModelInfo, ModelState};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 /// The large card's height, the room between cards, and the smallest a card of the grid may get.
-const HERO: f32 = 157.;
+const HERO: f32 = 159.;
 const GAP: f32 = 12.;
 const CARD_MIN: f32 = 148.;
 
