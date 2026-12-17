@@ -25,6 +25,11 @@ pub fn shows_level(mic: &Mic, choice: &MicChoice) -> bool {
     !matches!(mic.connection, Connection::Bluetooth | Connection::Phone) || chosen(choice, mic)
 }
 
+/// Whether a list of inputs may open this one to show its level: the one in use is open anyway.
+pub fn watched(mic: &Mic, choice: &MicChoice, mics: &[Mic]) -> bool {
+    shows_level(mic, choice) || choice.resolve(mics).is_some_and(|used| used.uid == mic.uid)
+}
+
 pub struct MicList {
     open: bool,
     /// Just opened: the page scrolls to show it.

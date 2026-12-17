@@ -3,13 +3,14 @@
 
 use super::{MainWindow, Section};
 use crate::{
+    pages::settings::mics::watched,
     assets::{Icon, icon},
     state::{self, Command, Permission, Phase, State},
     theme::{ActiveTheme, FOOTER, FOOTER_SIDE, MEDIUM, Theme, u},
     widgets::{Choice, Opens, Popup, focus_ring, tip},
 };
 use gpui::{App, IntoElement, SharedString, Stateful, Div, Window, div, prelude::*};
-use speakup_core::{MicChoice, Trigger};
+use speakup_core::{Mic, MicChoice, Trigger};
 use std::time::Duration;
 
 pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -88,28 +89,35 @@ fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use
     let theme = *cx.theme();
     let chosen = &state.settings.mic;
     let mac_default = state.mics.iter().find(|mic| mic.is_default);
-    let name: SharedString = match chosen {
-        MicChoice::SameAsMac => mac_default.map_or("Same as the Mac".into(), |mic| mic.name.clone().into()),
-        MicChoice::Device { name, .. } => name.clone().into(),
+    // When the chosen one is unplugged the Mac's records instead, so that is the name to show.
+    let name: SharedString = match chosen.resolve(&state.mics) {
+        Some(mic) => mic.name.clone().into(),
+        None => "No microphone".into(),
     };
-    let level = |uid: &str| state.mic_levels.get(uid).cloned();
-    let mut choices = vec![{
-        let choice = Choice::new("Same as the Mac", mac_default.map(|mic| mic.name.clone()).unwrap_or_default());
-        match mac_default.and_then(|mic| level(&mic.uid)) {
-            Some(level) => choice.level(level),
-            None => choice,
+    // A level only where looking may open the input: not a Bluetooth headset or an iPhone that is not in use.
+    let level = |mic: &Mic| state.mic_levels.get(&mic.uid).filter(|_| watched(mic, chosen, &state.mics)).cloned();
+    let with_level = |choice: Choice, mic: Option<&Mic>| match mic.and_then(level) {
+        Some(level) => choice.level(level),
+        None => choice,
+    };
+    let mut choices = vec![with_level(
+        Choice::new("Same as the Mac", mac_default.map(|mic| mic.name.clone()).unwrap_or_default()),
+        mac_default,
+    )];
+    // The chosen one is away. It stays chosen and checked, so that "Same as the Mac" is a real change.
+    let away = match chosen {
+        MicChoice::Device { name, .. } if chosen.is_away(&state.mics) => {
+            choices.push(Choice::new(name.clone(), "Not connected"));
+            Some(chosen.clone())
         }
-    }];
-    choices.extend(state.mics.iter().map(|mic| {
-        let choice = Choice::new(mic.name.clone(), "");
-        match level(&mic.uid) {
-            Some(level) => choice.level(level),
-            None => choice,
-        }
-    }));
+        _ => None,
+    };
+    let first = choices.len();
+    choices.extend(state.mics.iter().map(|mic| with_level(Choice::new(mic.name.clone(), ""), Some(mic))));
     let selected = match chosen {
         MicChoice::SameAsMac => 0,
-        MicChoice::Device { uid, .. } => state.mics.iter().position(|mic| &mic.uid == uid).map_or(0, |ix| ix + 1),
+        MicChoice::Device { .. } if away.is_some() => 1,
+        MicChoice::Device { uid, .. } => state.mics.iter().position(|mic| &mic.uid == uid).map_or(0, |ix| ix + first),
     };
     let mics = state.mics.clone();
     Popup::new("footer-mic", "Microphone", choices, selected)
@@ -129,9 +137,13 @@ fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use
         )
         .on_open(|open, _, cx| state::act(Command::WatchMics(open), cx))
         .on_change(move |ix, _, cx| {
-            let mic = match ix.checked_sub(1).and_then(|ix| mics.get(ix)) {
+            let mic = match ix.checked_sub(first).and_then(|ix| mics.get(ix)) {
                 Some(mic) => MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() },
-                None => MicChoice::SameAsMac,
+                None if ix == 0 => MicChoice::SameAsMac,
+                None => match &away {
+                    Some(away) => away.clone(),
+                    None => return,
+                },
             };
             state::change(cx, |settings| settings.mic = mic);
         })
