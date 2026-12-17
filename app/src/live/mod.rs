@@ -333,6 +333,7 @@ impl Live {
             Event::Ready { load_ms, warm_ms, .. } => {
                 log::info!("the model is ready: {load_ms} ms to load, {warm_ms} ms to warm up");
                 state.engine = EngineState::Ready;
+                leave_at_once_on_quit();
                 #[cfg(feature = "rehearsal")]
                 microphone::press_keys({
                     let reports = self.reports.clone();
@@ -439,4 +440,23 @@ fn allowed() -> Allowed {
 /// The right to use this folder, as long as the returned value lives. `None` when another copy of the app has it.
 pub fn only_copy(dir: &Path) -> Option<impl Sized + use<>> {
     speakup_store::lock(dir)
+}
+
+/// Ends the process before the destructors of the speech library run. They abort while a model is still
+/// loaded, and macOS then says that SpeakUp quit unexpectedly. Handlers run in reverse order, so this one
+/// has to be added after the library has loaded a model and added its own.
+fn leave_at_once_on_quit() {
+    unsafe extern "C" {
+        fn atexit(handler: extern "C" fn()) -> i32;
+        fn _exit(status: i32) -> !;
+    }
+    extern "C" fn leave() {
+        // SAFETY: the app has finished quitting by now, and this only ends the process.
+        unsafe { _exit(0) }
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: `leave` lives as long as the process and cannot unwind.
+    ONCE.call_once(|| {
+        unsafe { atexit(leave) };
+    });
 }
