@@ -240,28 +240,30 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
             flag.store(true, Ordering::Release);
             worker.unpark();
         });
-        if let Err(error) = stream.start() {
-            return Some(if is_alive(self.device) { format!("{}: {error}", self.name) } else { self.gone() });
-        }
+        let turned_on = turn_on(stream);
         let slow = matches!(self.connection, Connection::Bluetooth | Connection::Phone);
         let built_in = self.connection == Connection::BuiltIn;
         // Digital silence is what a headset sends while it connects. Some inputs never send anything else.
         let patience = Duration::from_secs(if slow { 3 } else { 1 });
-        let mut limit = Duration::from_secs(if slow { 8 } else { 4 });
+        let mut limit = Duration::from_secs(if slow { 10 } else { 5 });
         let opened = Instant::now();
         let (mut heard, mut checked) = (opened, opened);
+        // Once the first samples are here: since when, and when the last one was that is not digital silence.
+        let mut first = None;
         let mut sounded = opened;
         loop {
+            if let Ok(Err(error)) = turned_on.result.try_recv() {
+                return Some(if is_alive(self.device) { format!("{}: {error}", self.name) } else { self.gone() });
+            }
             if changed.swap(false, Ordering::AcqRel) {
                 self.follow_rate();
             }
             while let Some((block, samples)) = self.ring.next() {
                 (heard, limit) = (Instant::now(), SILENT_FOR);
+                let first = *first.get_or_insert(heard);
                 let sound = samples.iter().any(|s| *s != 0.0);
-                if sound {
-                    sounded = heard;
-                }
-                if !*started && (sound || (opened.elapsed() > patience && !built_in)) {
+                sounded = if sound { heard } else { sounded.max(first) };
+                if !*started && (sound || (first.elapsed() > patience && !built_in)) {
                     if !phase.report() {
                         return None;
                     }
@@ -319,6 +321,30 @@ impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
             std::thread::park_timeout(Duration::from_millis(2));
         }
     }
+}
+
+/// An input that is on or about to be. Dropping it turns it off again.
+struct TurnedOn {
+    result: Receiver<anyhow::Result<()>>,
+    _stream: Arc<Stream>,
+}
+
+/// On a thread of its own, because a headset that does not answer can hold it up for as long as it likes.
+fn turn_on(stream: Stream) -> TurnedOn {
+    let stream = Arc::new(stream);
+    let (answer, result) = channel();
+    let (opening, report) = (stream.clone(), answer.clone());
+    let thread = std::thread::Builder::new().name("microphone opening".into()).spawn(move || {
+        important();
+        let result = opening.start();
+        // Before the answer, so that the recording is the one that turns the microphone off.
+        drop(opening);
+        let _ = report.send(result);
+    });
+    if let Err(error) = thread {
+        let _ = answer.send(Err(error.into()));
+    }
+    TurnedOn { result, _stream: stream }
 }
 
 pub fn nanos(host_time: u64) -> u64 {

@@ -72,6 +72,8 @@ pub struct Stream {
 
 // The pointer is owned by the stream, and what it points to is Send.
 unsafe impl Send for Stream {}
+// A shared stream can only be started, which CoreAudio allows from any thread.
+unsafe impl Sync for Stream {}
 
 impl Stream {
     /// Gets everything ready, but does not turn the microphone on yet. `call` runs on the real time thread: no locks,
