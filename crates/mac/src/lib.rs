@@ -2,6 +2,7 @@
 //! starting at login. The rest of the app never talks to the system about these.
 
 pub mod apps;
+pub mod keys;
 pub mod login;
 pub mod permissions;
 pub mod sounds;
