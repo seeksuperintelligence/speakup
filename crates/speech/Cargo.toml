@@ -1,0 +1,10 @@
+[package]
+name = "speakup-speech"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+log.workspace = true
+# Built from source and linked statically, with its Metal code inside. Needs cmake and the Xcode command line tools.
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
