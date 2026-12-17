@@ -98,10 +98,12 @@ impl HistoryPage {
                 // Its own id once copied, so the tooltip that said "Copy" goes away with the icon. Where the
                 // words went and how long they took stand in its tooltip, near the time and not over the words.
                 untipped_icon_button(if copied { "copied" } else { "copy" }, if copied { Icon::Check } else { Icon::Copy }, 16., if copied { "Copied" } else { "Copy" }, cx)
+                    // Hidden until pointed at, so Tab must not stop on them. The list has ⌘C and Delete.
+                    .tab_stop(false)
                     .tooltip(if copied { tip_note("Copied", SharedString::default()) } else { tip_note("Copy", facts) })
                     .on_click(cx.listener(move |this, _, _, cx| this.copy(id, cx))),
             )
-            .child(icon_button("delete", Icon::Trash, 16., "Delete", cx).on_click(cx.listener(move |this, _, _, cx| this.delete(id, cx))));
+            .child(icon_button("delete", Icon::Trash, 16., "Delete", cx).tab_stop(false).on_click(cx.listener(move |this, _, _, cx| this.delete(id, cx))));
         let side = div().relative().flex_none().w(u(TIME)).flex().justify_end().child(time).child(buttons);
 
         let (x, y) = AROUND;
