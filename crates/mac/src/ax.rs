@@ -30,11 +30,23 @@ pub fn secure_input() -> bool {
 /// Which app switched secure input on. Some apps forget to switch it off again and then stand in
 /// the way for hours, so it matters who it is.
 pub fn secure_input_pid() -> Option<i32> {
+    session("kCGSSessionSecureInputPID")?.downcast_ref::<CFNumber>()?.as_i32().filter(|pid| *pid > 0)
+}
+
+/// The lock screen is in front. The key is only there while it is, as a boolean or, on some
+/// versions, a number.
+pub fn locked() -> bool {
+    session("CGSSessionScreenIsLocked").is_some_and(|locked| {
+        locked.downcast_ref::<CFBoolean>().map(|b| b.as_bool()).or_else(|| locked.downcast_ref::<CFNumber>()?.as_i32().map(|n| n != 0)).unwrap_or(false)
+    })
+}
+
+/// One fact about the login session.
+fn session(name: &'static str) -> Option<CFRetained<CFType>> {
     let session = CGSessionCopyCurrentDictionary()?;
     // SAFETY: the keys of this dictionary are strings, the values are property list types.
     let session: &CFDictionary<CFString, CFType> = unsafe { session.cast_unchecked() };
-    let pid = session.get(&CFString::from_static_str("kCGSSessionSecureInputPID"))?;
-    pid.downcast_ref::<CFNumber>()?.as_i32().filter(|pid| *pid > 0)
+    session.get(&CFString::from_static_str(name))
 }
 
 /// The active app. An old Carbon call, but it answers in microseconds and on any thread, unlike

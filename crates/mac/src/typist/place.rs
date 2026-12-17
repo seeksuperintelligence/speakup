@@ -77,6 +77,10 @@ pub fn find() -> (Place, Option<Target>) {
     if !ax::trusted() {
         return (Place::NotAllowed, None);
     }
+    // Whoever talks to a locked Mac may not be its owner.
+    if ax::locked() {
+        return (Place::Password, None);
+    }
     Ax::system().limit(0.25);
     let front = ax::front_pid();
     let Some(pid) = ax::keyboard_pid().or(front) else { return (Place::Nowhere { app: None }, None) };
