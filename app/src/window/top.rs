@@ -56,8 +56,10 @@ pub fn microphone(state: &State, cx: &App) -> AnyElement {
         .rounded(u(RADIUS))
         .text_size(u(14.))
         .text_color(theme.text_2)
+        .group("mic-chip")
         .hover(move |style| style.bg(theme.fill_2).text_color(theme.text))
-        .child(icon(Icon::Mic, 16.))
+        // An icon takes no colour from its parent, so it follows the hover by itself.
+        .child(icon(Icon::Mic, 16.).text_color(theme.text_2).group_hover("mic-chip", move |style| style.text_color(theme.text)))
         .child(div().max_w(u(200.)).truncate().child(name));
     Popup::new("mic-chip", "Microphone", choices, selected)
         .opens(Opens::Down)
