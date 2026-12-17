@@ -5,9 +5,15 @@ use super::Rect;
 use crate::ax::Ax;
 use objc2_core_foundation::{CFRetained, CFType};
 use objc2_core_graphics::{CGDirectDisplayID, CGDisplayBounds, CGGetActiveDisplayList};
+use std::time::{Duration, Instant};
 
 /// How long one question may take. Chromium answers in microseconds; a hung app must not hold up the typing.
 const LIMIT: f32 = 0.05;
+/// A look at the cursor that takes longer than this, or this many looks in a row that find none before any
+/// was found, and the app is not asked again in this dictation. Each look is several questions, so a hung
+/// app would otherwise hold up every word by a fifth of a second.
+const SLOW: Duration = Duration::from_millis(60);
+const NEVER: u8 = 4;
 
 /// The two ways apps tell where the cursor is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,16 +43,46 @@ pub struct Caret {
     way: Option<Way>,
     /// Where lines begin, as far as seen, for a word that wrapped when the app gives no bounds of its own.
     line_left: Option<f64>,
+    trust: Trust,
+}
+
+/// Whether the app is still worth asking.
+#[derive(Default)]
+struct Trust {
+    found: bool,
+    misses: u8,
+    gone: bool,
+}
+
+impl Trust {
+    fn after(&mut self, found: bool, took: Duration) {
+        self.found |= found;
+        self.misses = if found { 0 } else { self.misses.saturating_add(1) };
+        self.gone |= took > SLOW || (!self.found && self.misses >= NEVER);
+    }
 }
 
 impl Caret {
     pub fn new(field: Ax) -> Caret {
         field.limit(LIMIT);
-        Caret { field, way: None, line_left: None }
+        Caret { field, way: None, line_left: None, trust: Trust::default() }
     }
 
     /// The cursor now, if the app tells it in a way that makes sense. The way that worked is tried first next time.
     pub fn mark(&mut self) -> Option<Mark> {
+        if self.trust.gone {
+            return None;
+        }
+        let start = Instant::now();
+        let mark = self.look();
+        self.trust.after(mark.is_some(), start.elapsed());
+        if self.trust.gone {
+            log::info!("no light in this app, it answers too slowly or never");
+        }
+        mark.filter(|_| !self.trust.gone)
+    }
+
+    fn look(&mut self) -> Option<Mark> {
         let frame = self.field.frame().ok().map(Rect::from);
         let screens = screens();
         let first = self.way.unwrap_or(Way::Range);
@@ -85,6 +121,9 @@ impl Caret {
     /// The word between two marks of the cursor, `units` long in UTF-16. Without the first mark (an empty
     /// field has no cursor to show) only the app's own bounds of the word can tell.
     pub fn word(&mut self, before: Option<&Mark>, after: &Mark, units: usize) -> Option<Rect> {
+        if self.trust.gone {
+            return None;
+        }
         let own = match (before.map(|b| &b.at), &after.at) {
             (_, At::Range(end)) if *end >= units && units > 0 => self.field.range_bounds(end - units, units).ok(),
             (Some(At::Marker(a)), At::Marker(b)) => self.field.marker_span(a, b).and_then(|span| self.field.marker_bounds(&span)).ok(),
@@ -168,6 +207,28 @@ mod tests {
 
     fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn an_app_that_answers_slowly_or_never_is_not_asked_again() {
+        let quick = Duration::from_millis(1);
+        let mut trust = Trust::default();
+        trust.after(true, SLOW * 2);
+        assert!(trust.gone, "one slow look is enough");
+        let mut trust = Trust::default();
+        for _ in 0..NEVER - 1 {
+            trust.after(false, quick);
+        }
+        assert!(!trust.gone);
+        trust.after(false, quick);
+        assert!(trust.gone, "never an answer");
+        // An empty field has no cursor at first, and some lines have none: once one was found, misses are fine.
+        let mut trust = Trust::default();
+        trust.after(true, quick);
+        for _ in 0..20 {
+            trust.after(false, quick);
+        }
+        assert!(!trust.gone);
     }
 
     #[test]
