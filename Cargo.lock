@@ -4825,6 +4825,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "speakup-text"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speakup-core",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

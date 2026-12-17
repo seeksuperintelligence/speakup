@@ -1,0 +1,12 @@
+[package]
+name = "speakup-text"
+description = "Tidies dictated words without ever swapping one for another."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+speakup-core = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
