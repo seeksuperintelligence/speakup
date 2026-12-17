@@ -51,7 +51,7 @@ unicode-segmentation = "1"
 # Everything AppKit that GPUI does not offer. The same versions GPUI uses, so nothing is built twice.
 raw-window-handle = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSObjCRuntime", "NSGeometry", "NSThread", "NSArray", "NSData", "NSValue", "NSDictionary", "objc2-core-foundation"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSObjCRuntime", "NSGeometry", "NSThread", "NSArray", "NSData", "NSValue", "NSDictionary", "NSNotification", "NSOperation", "block2", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "objc2-core-foundation",
     "NSAccessibility", "NSAppearance", "NSApplication", "NSButton", "NSCell", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSImage",
@@ -59,6 +59,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core",
 ] }
 # The light behind new words (glow.rs): Core Animation layers that fade on their own.
+block2 = "0.6"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGPath"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = [

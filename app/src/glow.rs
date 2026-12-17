@@ -7,20 +7,26 @@
 //! y going down. Everything here runs on the main thread, outside any GPUI borrow (the panel is not a
 //! GPUI window, but AppKit may still tell GPUI about it).
 
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, rc::Retained, runtime::AnyObject, sel};
+use block2::RcBlock;
+use objc2::{
+    ClassType, MainThreadMarker, MainThreadOnly, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, NSObjectProtocol, ProtocolObject},
+    sel,
+};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSPanel, NSScreen, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
+    NSWindowStyleMask, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_core_foundation::{CFRetained, CGFloat, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
-use objc2_foundation::{NSArray, NSNumber, NSObject, NSRect, NSString};
+use objc2_foundation::{NSArray, NSNotification, NSNumber, NSObject, NSRect, NSString};
 use objc2_quartz_core::{
     CACurrentMediaTime, CAKeyframeAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CATransaction,
     kCAFillModeBoth, kCAMediaTimingFunctionEaseInEaseOut, kCAMediaTimingFunctionEaseOut,
     kCAMediaTimingFunctionLinear,
 };
-use std::cell::Cell;
+use std::{cell::Cell, ptr::NonNull, rc::Rc};
 
 /// #5b8ef5, the light of the design.
 const BLUE: (CGFloat, CGFloat, CGFloat) = (0x5b as CGFloat / 255., 0x8e as CGFloat / 255., 0xf5 as CGFloat / 255.);
@@ -52,6 +58,10 @@ pub struct Glow {
     caret_until: f64,
     /// Rehearsal only: keeps the panel just above this window instead of above everything.
     above: Option<isize>,
+    /// Another app came to the front: the panel was ordered out, and the lights it had are no longer wanted.
+    stale: Rc<Cell<bool>>,
+    /// Watches for that.
+    front: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
 
 impl Glow {
@@ -96,11 +106,14 @@ impl Glow {
         caret.setShadowRadius(7.);
         caret.setShadowOffset(CGSize::new(0., 0.));
         root.addSublayer(&caret);
-        Glow { panel, root, caret, words: Vec::new(), screen: Cell::new(frame), lit_until: 0., caret_until: 0., above: None }
+        let stale = Rc::new(Cell::new(false));
+        let front = Some(on_activate(panel.clone(), stale.clone()));
+        Glow { panel, root, caret, words: Vec::new(), screen: Cell::new(frame), lit_until: 0., caret_until: 0., above: None, stale, front }
     }
 
     /// Lights a word that was just typed.
     pub fn word(&mut self, rect: CGRect) {
+        self.forget_stale();
         let Some(rect) = self.place(rect) else { return };
         let now = CACurrentMediaTime();
         // Lights whose fade is over are no longer needed.
@@ -149,6 +162,7 @@ impl Glow {
 
     /// Moves the small glow to the cursor. It fades a moment after the last call.
     pub fn caret(&mut self, rect: CGRect) {
+        self.forget_stale();
         let Some(rect) = self.place(rect) else { return };
         let now = CACurrentMediaTime();
         // The glow is a little wider than the cursor, like the spread of a CSS box shadow.
@@ -196,6 +210,8 @@ impl Glow {
     /// putting anything in front of the user's own windows.
     #[cfg(feature = "rehearsal")]
     pub fn keep_above(&mut self, window_number: isize) {
+        // The person at the Mac switches apps as they like, and the test window stays where it is.
+        stop_watching(self.front.take());
         self.panel.setLevel(0);
         self.above = Some(window_number);
     }
@@ -235,6 +251,12 @@ impl Glow {
         Some(CGRect::new(CGPoint::new(cocoa.origin.x - screen.origin.x, cocoa.origin.y - screen.origin.y), cocoa.size))
     }
 
+    fn forget_stale(&mut self) {
+        if self.stale.replace(false) {
+            self.clear();
+        }
+    }
+
     fn drop_words(&mut self) {
         for (layer, _, _) in self.words.drain(..) {
             layer.removeFromSuperlayer();
@@ -269,8 +291,32 @@ impl Glow {
 
 impl Drop for Glow {
     fn drop(&mut self) {
+        stop_watching(self.front.take());
         self.cancel_hide();
         self.panel.close();
+    }
+}
+
+/// Orders the panel out at once when another app comes to the front: the lights would stay over its window.
+fn on_activate(panel: Retained<NSPanel>, stale: Rc<Cell<bool>>) -> Retained<ProtocolObject<dyn NSObjectProtocol>> {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+        // NSWorkspace posts on the main thread; checked anyway, because the panel may only be used there.
+        if MainThreadMarker::new().is_some() {
+            stale.set(true);
+            panel.orderOut(None);
+        }
+    });
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: no object to filter by, no queue so it runs where it is posted (the main thread, checked above).
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(NSWorkspaceDidActivateApplicationNotification), None, None, &block)
+    }
+}
+
+fn stop_watching(observer: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>) {
+    if let Some(observer) = observer {
+        // SAFETY: the observer that addObserverForName gave back.
+        unsafe { NSWorkspace::sharedWorkspace().notificationCenter().removeObserver(observer.as_ref()) };
     }
 }
 
