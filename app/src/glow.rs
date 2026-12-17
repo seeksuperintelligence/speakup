@@ -154,7 +154,9 @@ impl Glow {
         let rect = inset(rect, -3., -3.);
         let center = CGPoint::new(rect.origin.x + rect.size.width / 2., rect.origin.y + rect.size.height / 2.);
         let bounds = CGRect::new(CGPoint::new(0., 0.), rect.size);
-        let moving = now < self.caret_until && self.caret.bounds().size == rect.size;
+        // It glides along a line, but jumps to the next one: a glide there would cross the text between.
+        let same_line = (self.caret.position().y - center.y).abs() < rect.size.height / 2.;
+        let moving = now < self.caret_until && self.caret.bounds().size == rect.size && same_line;
         CATransaction::begin();
         CATransaction::setDisableActions(!moving);
         CATransaction::setAnimationDuration(CARET_MOVE);
