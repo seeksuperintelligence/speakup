@@ -41,26 +41,8 @@ pub fn draw(studio: &mut Studio) {
         return;
     }
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
-        let window = studio.window(theme, DEFAULT_SIZE);
-        let any: AnyWindowHandle = window.into();
-        studio.go(window, Section::Settings);
-        // The meters only run in the window that is in front.
-        studio.cx.update_window(any, |_, window, _| window.activate_window()).ok();
-        studio.set(content);
+        let any = open(studio, theme);
         studio.shot(any, &format!("{look}-settings-rest"));
-
-        studio.click(any, point(px(RIGHT - 20.), px(second(0.))));
-        listen(studio);
-        studio.shot(any, &format!("{look}-settings-microphones"));
-        studio.click(any, point(px(RIGHT - 20.), px(second(0.))));
-
-        studio.click(any, point(px(RIGHT - 10.), px(second(1.))));
-        studio.shot(any, &format!("{look}-settings-words"));
-        studio.click(any, point(px(RIGHT - 10.), px(second(1.))));
-
-        studio.click(any, point(px(RIGHT - 30.), px(second(2.))));
-        studio.shot(any, &format!("{look}-settings-keep"));
-        studio.keys(any, &["escape"]);
 
         studio.set(|state| {
             content(state);
@@ -72,6 +54,36 @@ pub fn draw(studio: &mut Studio) {
             state.recorder = state::Recorder::Refused { tried: "⌘Space".into(), why: "Your Mac uses that one" };
         });
         studio.shot(any, &format!("{look}-settings-refused"));
-        studio.set(|state| state.recorder = state::Recorder::Off);
+        studio.set(|state| {
+            content(state);
+            state.recorder = state::Recorder::Off;
+        });
+
+        studio.click(any, point(px(RIGHT - 30.), px(second(2.))));
+        studio.shot(any, &format!("{look}-settings-keep"));
+        // "Last 10, deletes 28": the click is the confirmation, and Undo follows in the footer.
+        studio.click(any, point(px(530.), px(249.)));
+        studio.shot(any, &format!("{look}-settings-kept"));
+
+        // Each opened part in a window of its own, because opening one scrolls the page.
+        let any = open(studio, theme);
+        studio.click(any, point(px(RIGHT - 20.), px(second(0.))));
+        listen(studio);
+        studio.shot(any, &format!("{look}-settings-microphones"));
+
+        let any = open(studio, theme);
+        studio.click(any, point(px(RIGHT - 10.), px(second(1.))));
+        studio.shot(any, &format!("{look}-settings-words"));
     }
+}
+
+/// A new window on the Settings page, in front, with the usual content.
+fn open(studio: &mut Studio, theme: Theme) -> AnyWindowHandle {
+    let window = studio.window(theme, DEFAULT_SIZE);
+    let any: AnyWindowHandle = window.into();
+    studio.go(window, Section::Settings);
+    // The meters only run in the window that is in front.
+    studio.cx.update_window(any, |_, window, _| window.activate_window()).ok();
+    studio.set(content);
+    any
 }
