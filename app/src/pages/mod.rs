@@ -49,11 +49,16 @@ pub fn setting(name: impl Into<SharedString>, control: impl IntoElement) -> Div 
 /// A small icon that does something, with a 28 square to hit and a tooltip. `size` is the icon's own size.
 /// Add `.on_click(..)`.
 pub fn icon_button(id: impl Into<ElementId>, name: Icon, size: f32, tooltip: &'static str, cx: &App) -> Stateful<Div> {
+    untipped_icon_button(id, name, size, tooltip, cx).tooltip(tip(tooltip, None))
+}
+
+/// `icon_button` for a tooltip of its own: add `.tooltip(..)`.
+pub fn untipped_icon_button(id: impl Into<ElementId>, name: Icon, size: f32, label: &'static str, cx: &App) -> Stateful<Div> {
     let theme = *cx.theme();
     div()
         .id(id)
         .role(gpui::Role::Button)
-        .aria_label(tooltip)
+        .aria_label(label)
         .tab_index(0)
         .flex()
         .flex_none()
@@ -65,7 +70,6 @@ pub fn icon_button(id: impl Into<ElementId>, name: Icon, size: f32, tooltip: &'s
         .cursor_pointer()
         .active(move |style| style.opacity(0.7))
         .focus_visible(focus_ring(&theme))
-        .tooltip(tip(tooltip, None))
         .child(
             icon(name, size)
                 .text_color(theme.text_3)

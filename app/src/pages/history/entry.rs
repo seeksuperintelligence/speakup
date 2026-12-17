@@ -3,10 +3,10 @@
 use super::HistoryPage;
 use crate::{
     assets::Icon,
-    pages::icon_button,
+    pages::{icon_button, untipped_icon_button},
     state,
     theme::{ActiveTheme, RADIUS, u},
-    widgets::tip,
+    widgets::tip_note,
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontFeatures, HighlightStyle, Hsla, IntoElement, Role,
@@ -44,7 +44,7 @@ impl HistoryPage {
         let heard = has_heard && self.heard.contains(&id);
         let copied = self.copied.as_ref().is_some_and(|(copied, _)| *copied == id);
         let app = entry.app.as_deref().filter(|app| !app.is_empty());
-        // Where it went and how long it took: only asked for, never in the way.
+        // Where it went and how long it took: only asked for, never over the words.
         let facts: SharedString = match app {
             Some(app) => format!("{app}, {}", super::when::length(entry.seconds)).into(),
             None => super::when::length(entry.seconds).into(),
@@ -57,7 +57,6 @@ impl HistoryPage {
             .min_w_0()
             .text_color(theme.text)
             .line_height(u(22.))
-            .tooltip(tip(facts, None))
             .when(has_heard, |el| {
                 el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -96,8 +95,10 @@ impl HistoryPage {
             .opacity(if shown { 1. } else { 0. })
             .when(pointing, |el| el.group_hover("entry", |style| style.opacity(1.)))
             .child(
-                // Its own id once copied, so the tooltip that said "Copy" goes away with the icon.
-                icon_button(if copied { "copied" } else { "copy" }, if copied { Icon::Check } else { Icon::Copy }, 16., if copied { "Copied" } else { "Copy" }, cx)
+                // Its own id once copied, so the tooltip that said "Copy" goes away with the icon. Where the
+                // words went and how long they took stand in its tooltip, near the time and not over the words.
+                untipped_icon_button(if copied { "copied" } else { "copy" }, if copied { Icon::Check } else { Icon::Copy }, 16., if copied { "Copied" } else { "Copy" }, cx)
+                    .tooltip(if copied { tip_note("Copied", SharedString::default()) } else { tip_note("Copy", facts) })
                     .on_click(cx.listener(move |this, _, _, cx| this.copy(id, cx))),
             )
             .child(icon_button("delete", Icon::Trash, 16., "Delete", cx).on_click(cx.listener(move |this, _, _, cx| this.delete(id, cx))));

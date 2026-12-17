@@ -49,6 +49,12 @@ pub fn tip(text: impl Into<SharedString>, keys: Option<&'static str>) -> impl Fn
     move |_, cx| cx.new(|_| Tip { text: text.clone(), keys: keys.map(Into::into) }).into()
 }
 
+/// A tooltip with a quiet note after its words, such as "Copy  Messages, 3 s". An empty note is left out.
+pub fn tip_note(text: impl Into<SharedString>, note: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let (text, note) = (text.into(), Some(note.into()).filter(|note| !note.is_empty()));
+    move |_, cx| cx.new(|_| Tip { text: text.clone(), keys: note.clone() }).into()
+}
+
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
