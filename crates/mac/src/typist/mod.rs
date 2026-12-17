@@ -80,7 +80,7 @@ impl Desk for Field {
     }
     fn ready(&mut self, field: bool) -> Result<(), Wait> {
         self.target.has_keyboard()?;
-        if field { self.target.same_field() } else { Ok(()) }
+        if field { self.target.same_field() } else { self.target.has_field() }
     }
     fn put(&mut self, text: &str) {
         self.poster.text(text);

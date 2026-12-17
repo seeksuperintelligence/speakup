@@ -209,6 +209,22 @@ impl Target {
         }
     }
 
+    /// Does the app still have a text field with the cursor? A dialog that closed takes its field with it,
+    /// and keys sent then go nowhere. Asked before each run of letters, so a field that a web page rebuilt
+    /// counts as well: any field is enough here, `same_field` looks closer.
+    pub fn has_field(&self) -> Result<(), Wait> {
+        let Some(field) = &self.field else { return Ok(()) };
+        // Some apps tell their focus only to the system-wide element, as `editable` knows.
+        let focus = Ax::app(self.pid).element("AXFocusedUIElement").or_else(|error| {
+            Ax::system().element("AXFocusedUIElement").ok().filter(|now| now.pid() == Some(self.pid)).ok_or(error)
+        });
+        match focus {
+            Ok(now) if now == *field || (!is_password(&now) && takes_text(&now)) => Ok(()),
+            Err(CANNOT_COMPLETE) => Ok(()),
+            _ => Err(Wait::Elsewhere { app: self.app.clone() }),
+        }
+    }
+
     /// Is the cursor still in the same field? Asked after the user clicked or typed, not all the time,
     /// because web pages may rebuild a field while text arrives.
     pub fn same_field(&self) -> Result<(), Wait> {
