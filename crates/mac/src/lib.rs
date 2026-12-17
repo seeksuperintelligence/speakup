@@ -3,6 +3,7 @@
 
 pub mod apps;
 pub mod permissions;
+pub mod sounds;
 pub mod typist;
 
 mod ax;
