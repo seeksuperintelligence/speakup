@@ -210,7 +210,7 @@ fn a_wrong_hash_is_deleted() {
     let server = serve(model(), &[Answer::Good]);
     let t = in_dir(test_dir("hash"), &server, quick(), sha(b"something else"));
     t.downloads.start("m");
-    assert_eq!(t.failure(), (0, "The file arrived damaged. Try again.".into()));
+    assert_eq!(t.failure(), (0, "The file arrived damaged. Try again".into()));
     assert_eq!(std::fs::read_dir(&t.dir).unwrap().count(), 0);
 }
 
@@ -295,7 +295,7 @@ fn a_changed_size_is_noticed_before_the_download() {
     let server = serve(vec![1; SIZE + 5], &[Answer::Good]);
     let t = test("changed", &server, quick());
     t.downloads.start("m");
-    assert!(t.failure().1.contains("has changed"));
+    assert!(t.failure().1.contains("changed"));
     // Also when a part is here, and when the new file is even shorter than the part.
     for file in [vec![1; SIZE + 5], vec![1; 10]] {
         std::fs::write(t.part(), vec![1; 50_000]).unwrap();
@@ -312,7 +312,7 @@ fn a_missing_file_fails_at_once() {
     let server = serve(model(), &[Answer::Status(404)]);
     let t = test("missing", &server, quick());
     t.downloads.start("m");
-    assert!(t.failure().1.contains("no longer on Hugging Face"));
+    assert!(t.failure().1.contains("Gone from Hugging Face"));
     assert!(matches!(t.downloads.state("m"), ModelState::Failed { .. }));
     assert_eq!(server.asked.lock().unwrap().len(), 1);
 }
@@ -322,7 +322,7 @@ fn gives_up_without_a_connection_and_keeps_the_part() {
     let server = serve(model(), &[Answer::Cut(300_000), Answer::Cut(0)]);
     let t = test("offline", &server, quick());
     t.downloads.start("m");
-    assert_eq!(t.failure(), (300_000, "No connection. Try again when you are online.".into()));
+    assert_eq!(t.failure(), (300_000, "No connection. Try again when online".into()));
     assert!(server.asked.lock().unwrap().len() > 4);
     assert_eq!(std::fs::metadata(t.part()).unwrap().len(), 300_000);
 }
@@ -332,7 +332,7 @@ fn asks_for_room_first() {
     let server = serve(model(), &[Answer::Good]);
     let t = test("room", &server, Rules { spare: 500_000_000, free: |_| 100_000_000, ..quick() });
     t.downloads.start("m");
-    assert_eq!(t.failure().1, "Not enough space on this Mac. Free up 0.5 GB and try again.");
+    assert_eq!(t.failure().1, "Free up 0.5 GB and try again");
     assert!(server.asked.lock().unwrap().is_empty());
 }
 

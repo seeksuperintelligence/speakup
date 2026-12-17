@@ -121,7 +121,11 @@ impl ModelsPage {
                     .my(u(-4.))
                     .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
             );
+        // A reason can be longer than the line, so all of it is in a tooltip too.
+        let failed = matches!(doing, Doing::Retry | Doing::Broken);
         let second = div()
+            .id("second")
+            .when(failed, |el| el.tooltip(tip(second.clone(), None)))
             .text_size(u(14.))
             .line_height(u(20.))
             .text_color(theme.text_quiet)

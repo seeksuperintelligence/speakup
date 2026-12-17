@@ -11,12 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ureq::tls::{RootCerts, TlsConfig};
 
-const NO_CONNECTION: &str = "No connection. Try again when you are online.";
-const BUSY: &str = "Hugging Face does not answer right now. Try again in a few minutes.";
-const GONE: &str = "This file is no longer on Hugging Face. Choose another model.";
-const CHANGED: &str = "This file has changed on Hugging Face. Update SpeakUp or choose another model.";
-const DAMAGED: &str = "The file arrived damaged. Try again.";
-const FULL: &str = "The disk is full. Make some room and try again.";
+// Shown on the model's second line, which has room for about 40 letters and never wraps.
+const NO_CONNECTION: &str = "No connection. Try again when online";
+const BUSY: &str = "Hugging Face is busy. Try again later";
+const GONE: &str = "Gone from Hugging Face. Choose another";
+const CHANGED: &str = "The file changed. Update SpeakUp";
+const DAMAGED: &str = "The file arrived damaged. Try again";
+const FULL: &str = "The disk is full. Make room first";
 
 const BETWEEN_EVENTS: Duration = Duration::from_millis(100);
 
@@ -53,7 +54,7 @@ fn disk_trouble(e: io::Error) -> Problem {
     log::error!("writing the model failed: {e}");
     match e.kind() {
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => end(FULL, false),
-        _ => end("The model could not be saved. Check the disk and try again.", false),
+        _ => end("Could not save it. Check the disk", false),
     }
 }
 
@@ -80,7 +81,7 @@ fn get(inner: &Inner, id: &'static str, source: &Source, run: &Arc<Run>, slot: &
     let free = (rules.free)(&inner.part(id));
     if part.done < source.bytes && free < needed {
         let missing = (needed - free).div_ceil(100_000_000) as f64 / 10.;
-        return Err(end(&format!("Not enough space on this Mac. Free up {missing:.1} GB and try again."), false));
+        return Err(end(&format!("Free up {missing:.1} GB and try again"), false));
     }
 
     let mut last_byte = Instant::now();
