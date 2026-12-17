@@ -222,17 +222,23 @@ impl Flow {
                 return self.away(app, desk);
             }
             let text = self.typable.push(&letter);
-            if !text.is_empty() {
-                let space = text.chars().all(char::is_whitespace);
-                if at_once == 1 && space && self.word_open {
+            // A line break comes out as a space together with the next letter, and it ends a word too.
+            let letters = text.trim_start();
+            let space = &text[..text.len() - letters.len()];
+            if !space.is_empty() {
+                if at_once == 1 && self.word_open {
                     self.end_word(desk);
                     self.word_open = false;
-                } else if at_once == 1 && !space && !self.word_open {
+                }
+                desk.put(space);
+            }
+            if !letters.is_empty() {
+                if at_once == 1 && !self.word_open {
                     desk.word_starts();
                     (self.word_open, self.word_letters) = (true, false);
                 }
-                self.word_letters |= text.chars().any(|c| !c.is_whitespace() && !is_mark(c));
-                desk.put(&text);
+                self.word_letters |= letters.chars().any(|c| !c.is_whitespace() && !is_mark(c));
+                desk.put(letters);
             }
             self.done += letter.len();
         }
@@ -505,5 +511,14 @@ mod tests {
         drive(&mut flow, &mut desk, &[], None, 1000);
         assert_eq!(desk.field, "Hello there");
         assert_eq!(flow.typed(), "Hello there");
+    }
+
+    #[test]
+    fn a_line_break_ends_a_word_like_a_space() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        drive(&mut flow, &mut desk, &[(0, "one\ntwo")], None, 1000);
+        assert_eq!(desk.field, "one two");
+        let log: Vec<_> = desk.log.iter().map(|(_, e)| e.as_str()).collect();
+        assert_eq!(log, ["<", "o", "n", "e", ">", " ", "<", "t", "w", "o", ">"]);
     }
 }
