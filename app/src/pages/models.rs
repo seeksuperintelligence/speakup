@@ -119,10 +119,7 @@ impl ModelsPage {
                 icon_button("page", Icon::ArrowOut, 14., "Open on Hugging Face", cx)
                     .ml(u(-1.))
                     .my(u(-4.))
-                    .on_click(once(move |_, _, cx| {
-                        cx.stop_propagation();
-                        state::act(Command::OpenPage(id), cx);
-                    })),
+                    .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
             );
         let second = div()
             .text_size(u(14.))
@@ -385,9 +382,11 @@ fn space(bytes: u64) -> String {
 }
 
 /// A click handler that ignores the second click of a double click. The actions swap in place, so that
-/// click would land on whatever came instead, for example Pause where Download was.
+/// click would land on whatever came instead, for example Pause where Download was. The click also ends
+/// here: a button inside a row must not count as a click on the row (which means Use).
 pub fn once(f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
+        cx.stop_propagation();
         if event.click_count() < 2 {
             f(event, window, cx);
         }
