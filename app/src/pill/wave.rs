@@ -35,7 +35,8 @@ impl Default for Wave {
 impl Wave {
     pub fn advance(&mut self, seconds: f32, level: f32) {
         let level = if level.is_finite() { level.clamp(0., 1.) } else { 0. };
-        let time = if level > self.level { 0.012 } else { 0.08 };
+        // A quick fall keeps the dip between two syllables: 60 ms keeps about two thirds of it.
+        let time = if level > self.level { 0.012 } else { 0.06 };
         self.level += (level - self.level) * (1. - (-seconds / time).exp());
         self.coming = self.coming.max(self.level);
         // Nothing to hear and nothing left to show: stand still.

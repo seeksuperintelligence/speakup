@@ -287,7 +287,7 @@ impl PillView {
             self.width.jump(self.width.goal);
         }
         self.width.advance(seconds, 0.28);
-        self.swap = (self.swap + seconds / 0.14).min(1.);
+        self.swap = (self.swap + seconds / 0.16).min(1.);
         if self.swap == 1. {
             self.old = None;
         }
