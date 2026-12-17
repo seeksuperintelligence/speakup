@@ -4,7 +4,7 @@ use crate::Studio;
 use gpui::{AnyWindowHandle, point, px};
 use speakup::{
     state::{self, State},
-    theme::Theme,
+    theme::{ROW, Theme},
     window::Section,
     window_state::DEFAULT_SIZE,
 };
@@ -15,7 +15,7 @@ use std::time::Duration;
 const RIGHT: f32 = 620.;
 /// The middle of a row of the second group, counted from 0 at "Microphone".
 fn second(row: f32) -> f32 {
-    76. + 4. * 48. + 20. + 24. + row * 48.
+    76. + 4. * ROW + 20. + ROW / 2. + row * ROW
 }
 
 fn content(state: &mut State) {
@@ -86,7 +86,7 @@ pub fn draw(studio: &mut Studio) {
             state.settings.language = Some("de".into());
         });
         studio.shot(any, &format!("{look}-settings-language"));
-        studio.click(any, point(px(RIGHT - 20.), px(76. + 4. * 48. + 24.)));
+        studio.click(any, point(px(RIGHT - 20.), px(76. + 4. * ROW + ROW / 2.)));
         studio.shot(any, &format!("{look}-settings-languages"));
     }
 }
