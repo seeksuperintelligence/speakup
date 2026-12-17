@@ -248,14 +248,20 @@ pub struct Toggle {
     on: bool,
     name: SharedString,
     on_change: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
+    enabled: bool,
 }
 
 impl Toggle {
     pub fn new(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool) -> Self {
-        Self { id: id.into(), on, name: name.into(), on_change: None }
+        Self { id: id.into(), on, name: name.into(), on_change: None, enabled: true }
     }
     pub fn on_change(mut self, f: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Box::new(f));
+        self
+    }
+    /// A switch that only matters when another one is on: greyed and deaf to clicks while it is off.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 }
@@ -263,21 +269,21 @@ impl Toggle {
 impl RenderOnce for Toggle {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
-        let on = self.on;
+        let (on, enabled) = (self.on, self.enabled);
         let (off_color, on_color) = (theme.track.to_rgb(), theme.accent_fill.to_rgb());
         div()
             .id(self.id.clone())
             .role(Role::Switch)
+            .debug_selector(|| self.name.to_string())
             .aria_label(self.name)
             .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .tab_index(0)
             .flex_none()
             .w(u(40.))
             .h(u(24.))
             .rounded_full()
-            .cursor_pointer()
-            .focus_visible(focus_ring(&theme))
-            .when_some(self.on_change, |el, f| el.on_click(move |_, window, cx| f(&!on, window, cx)))
+            .when(!enabled, |el| el.opacity(0.4))
+            .when(enabled, |el| el.tab_index(0).cursor_pointer().focus_visible(focus_ring(&theme)))
+            .when_some(self.on_change.filter(|_| enabled), |el, f| el.on_click(move |_, window, cx| f(&!on, window, cx)))
             // The spring keeps its speed when the target flips half way, so fast clicks look right.
             // Its id must be unique among its siblings: it wraps the div, so it does not inherit the div's id.
             // With a plain "slide" here, all switches on the page would share one spring.

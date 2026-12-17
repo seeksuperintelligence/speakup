@@ -128,3 +128,24 @@ fn the_menu_of_inputs_stops_its_meters_when_the_window_goes(cx: &mut TestAppCont
     cx.run_until_parked();
     assert_eq!(watched(&asked).last(), Some(&false), "closed with the menu open");
 }
+
+#[gpui::test]
+fn the_light_can_only_be_switched_while_typing_live(cx: &mut TestAppContext) {
+    let (window, _) = page(cx);
+    let mut visual = VisualTestContext::from_window(AnyWindowHandle::from(window), cx);
+    let glow = |visual: &mut VisualTestContext| visual.update(|_, cx| state::state(cx).read(cx).settings.glow);
+    let click = |visual: &mut VisualTestContext| {
+        let bounds = visual.debug_bounds("Light up new words").expect("the switch is on the page");
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+    };
+    click(&mut visual);
+    assert!(!glow(&mut visual));
+    click(&mut visual);
+    assert!(glow(&mut visual));
+
+    visual.update(|_, cx| state::change(cx, |s| s.live = false));
+    visual.run_until_parked();
+    click(&mut visual);
+    assert!(glow(&mut visual), "greyed out, so the click does nothing");
+}

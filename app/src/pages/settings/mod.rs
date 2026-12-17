@@ -12,6 +12,7 @@ mod words;
 use crate::{
     pages::{fades, group, scroller, setting, titled},
     state,
+    theme::ActiveTheme,
     widgets::{Choice, Popup, Scrollbar, Segments, Toggle},
 };
 use gpui::{AnyElement, App, Context, Entity, IntoElement, Render, ScrollHandle, Subscription, Window, div, prelude::*};
@@ -51,7 +52,7 @@ impl SettingsPage {
     /// Shortcut, how to talk, and what happens to the words.
     fn dictation(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let settings = &state::state(cx).read(cx).settings;
-        let (trigger, live, cleanup) = (settings.trigger, settings.live, settings.cleanup);
+        let (trigger, live, glow, cleanup) = (settings.trigger, settings.live, settings.glow, settings.cleanup);
         let mut rows = vec![
             setting("Shortcut", recorder::field(window, cx)).into_any_element(),
             setting(
@@ -64,6 +65,15 @@ impl SettingsPage {
                 "Type while I speak",
                 Toggle::new("live", "Type while I speak", live).on_change(|on, _, cx| state::change(cx, |s| s.live = *on)),
             )
+            .into_any_element(),
+            // The light only shines on words typed while speaking.
+            setting(
+                "Light up new words",
+                Toggle::new("glow", "Light up new words", glow)
+                    .enabled(live)
+                    .on_change(|on, _, cx| state::change(cx, |s| s.glow = *on)),
+            )
+            .when(!live, |row| row.text_color(cx.theme().text_3))
             .into_any_element(),
             setting(
                 "Remove ums and repeats",

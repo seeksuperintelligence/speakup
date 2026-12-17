@@ -68,7 +68,7 @@ pub fn draw(studio: &mut Studio) {
 
         // A pointer over an input.
         let any = open(studio, theme, WINDOW);
-        studio.pointer(any, point(px(600.), px(418.)));
+        studio.pointer(any, point(px(600.), px(467.)));
         studio.shot(any, &name("mic-hover"));
         // Over the title, where nothing reacts.
         studio.pointer(any, point(px(700.), px(40.)));
@@ -96,6 +96,12 @@ pub fn draw(studio: &mut Studio) {
             state.settings.cleanup = speakup_core::Cleanup::Off;
         });
         studio.shot(any, &name("press"));
+        // Without typing while speaking there is nothing to light up.
+        studio.set(|state| {
+            content(state);
+            state.settings.live = false;
+        });
+        studio.shot(any, &name("not-live"));
 
         // Inputs that are away, missing, or not allowed.
         studio.set(|state| {
@@ -156,7 +162,7 @@ pub fn draw(studio: &mut Studio) {
             state.settings.language = Some("de".into());
         });
         studio.shot(any, &name("language"));
-        studio.click(any, point(px(RIGHT - 30.), px(126. + 4. * 49.)));
+        studio.click(any, point(px(RIGHT - 30.), px(126. + 5. * 49.)));
         studio.shot(any, &name("languages"));
 
         // The smallest window, and one that shows everything.
