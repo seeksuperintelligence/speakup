@@ -88,6 +88,12 @@ pub fn draw(studio: &mut Studio) {
         studio.shot(any, &format!("{look}-settings-language"));
         studio.click(any, point(px(RIGHT - 20.), px(76. + 4. * ROW + ROW / 2.)));
         studio.shot(any, &format!("{look}-settings-languages"));
+
+        // The smallest window: the last rows fade out above the footer.
+        let small = studio.window(theme, speakup::theme::WINDOW_MIN);
+        studio.go(small, Section::Settings);
+        studio.set(content);
+        studio.shot(small.into(), &format!("{look}-settings-small"));
     }
 }
 
