@@ -28,6 +28,10 @@ impl Backend for Notes {
         match command {
             Command::RecordShortcut => state.recorder = Recorder::Waiting { held: String::new() },
             Command::StopRecordingShortcut => state.recorder = Recorder::Off,
+            // Like the real backend: a meter for every input while watching. An empty map means stopped.
+            Command::WatchMics(on) => {
+                state.mic_levels = if on { state.mics.iter().map(|mic| (mic.uid.clone(), Default::default())).collect() } else { Default::default() }
+            }
             _ => {}
         }
         self.0.borrow_mut().push(command);
@@ -59,15 +63,7 @@ fn watched(asked: &Asked) -> Vec<bool> {
 #[gpui::test]
 fn microphones_are_open_only_while_the_list_is_seen(cx: &mut TestAppContext) {
     let (window, asked) = page(cx);
-    assert!(watched(&asked).is_empty(), "the list is closed");
-    window
-        .update(cx, |main, window, cx| {
-            let mics = main.settings.read(cx).mics.clone();
-            mics.update(cx, |list, cx| list.toggle(window, cx));
-        })
-        .unwrap();
-    cx.run_until_parked();
-    assert_eq!(watched(&asked), [true]);
+    assert_eq!(watched(&asked), [true], "the list is on the page");
 
     window.update(cx, |main, window, cx| main.go(Section::Models, window, cx)).unwrap();
     cx.run_until_parked();
