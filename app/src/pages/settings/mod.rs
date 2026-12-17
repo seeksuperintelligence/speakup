@@ -96,6 +96,7 @@ impl SettingsPage {
             setting(
                 "Look",
                 Segments::new("look", &[("Auto", 58.), ("Light", 60.), ("Dark", 58.)], look as usize)
+                    .label("Look")
                     .on_change(|ix, _, cx| state::change(cx, |s| s.look = [Look::Auto, Look::Light, Look::Dark][*ix])),
             )
             .into_any_element(),
