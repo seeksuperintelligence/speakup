@@ -135,7 +135,7 @@ pub fn backend(dir: &Path) -> Result<(Settings, Box<dyn Backend>)> {
         let reports = reports.clone();
         move |id, state| reports.send(Happened::Download(id, state))
     });
-    let engine = Engine::start(speech::Config { vad_model: dir.join("voice-finder.gguf"), unload_after: None }, {
+    let engine = Engine::start(speech::Config { vad_model: dir.join("voice-finder.gguf"), unload_after: unload_after() }, {
         let reports = reports.clone();
         move |event| reports.send(Happened::Speech(event))
     });
@@ -434,6 +434,15 @@ impl Live {
         self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
         Deleted::put_aside(&mut state.deleted, gone, None);
     }
+}
+
+/// The app keeps the model loaded. A rehearsal can set `SPEAKUP_UNLOAD_AFTER=<ms>` to test that the
+/// engine lets go of it after a quiet while and brings it back for the next dictation.
+fn unload_after() -> Option<Duration> {
+    if !cfg!(feature = "rehearsal") {
+        return None;
+    }
+    std::env::var("SPEAKUP_UNLOAD_AFTER").ok()?.trim().parse().ok().map(Duration::from_millis)
 }
 
 /// What macOS allows right now.
