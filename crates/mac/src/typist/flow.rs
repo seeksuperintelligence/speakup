@@ -20,7 +20,8 @@ const SLOWEST: Duration = Duration::from_millis(18);
 /// Faster than this per step, several letters go out at once.
 const QUICKEST: Duration = Duration::from_millis(4);
 /// How long after the last letter the app is asked where the word ended, so that it has drawn it.
-const SETTLE: Duration = Duration::from_millis(20);
+/// Chromium takes about one letter at quick pace to catch up, so it is never measured sooner.
+const SETTLE: Duration = SLOWEST;
 
 /// The field, real or pretend.
 pub trait Desk {
@@ -254,7 +255,13 @@ impl Flow {
             }
             self.done += letter.len();
         }
-        let step = each * at_once as u32;
+        let mut step = each * at_once as u32;
+        // The word is measured right before the space after it: the app gets the time to draw it, as long
+        // as that does not make the piece late.
+        if at_once == 1 && self.word_open && self.want[self.done..].starts_with(char::is_whitespace) {
+            let due = self.deadlines.iter().map(|(_, at)| at.saturating_duration_since(now)).min().unwrap_or_default();
+            step = step.max(SETTLE.min(due));
+        }
         self.next = Some(now + step);
         if self.done < self.want.len() {
             return Step::Until(now + step);
@@ -437,7 +444,7 @@ mod tests {
     fn letters_flow_in_evenly_and_every_word_is_reported() {
         let (mut flow, mut desk) = (glowing(), Pretend::default());
         let text = "Hello wörld, 👨‍👩‍👧 fine";
-        drive(&mut flow, &mut desk, &[(0, text)], None, 1000);
+        drive(&mut flow, &mut desk, &[(0, "Hello wörld,"), (120, text)], None, 1000);
         assert_eq!(desk.field, text);
         let puts: Vec<_> = desk.log.iter().filter(|(_, e)| !["<", ">", "x"].contains(&e.as_str())).collect();
         assert_eq!(puts.len(), text.graphemes(true).count(), "one letter at a time");
@@ -445,7 +452,7 @@ mod tests {
             let gap = pair[1].0 - pair[0].0;
             assert!(gap >= Duration::from_millis(5) && gap <= SLOWEST, "{gap:?}");
         }
-        assert!(puts.last().unwrap().0 <= LONGEST);
+        assert!(puts.last().unwrap().0 <= Duration::from_millis(120) + LONGEST);
         let words: String = desk.log.iter().filter(|(_, e)| ["<", ">"].contains(&e.as_str())).map(|(_, e)| e.as_str()).collect();
         assert_eq!(words, "<><><><>");
         // The last word is measured after the app had time to draw it.
@@ -481,10 +488,33 @@ mod tests {
     }
 
     #[test]
+    fn a_word_is_measured_once_the_app_has_drawn_it() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        // Quick letters: 8 in 120 ms.
+        let text = "aa bb cc";
+        drive(&mut flow, &mut desk, &[(0, text)], None, 1000);
+        assert_eq!(desk.field, text);
+        let mut last_letter = None;
+        let mut measured = 0;
+        for (at, event) in &desk.log {
+            match event.as_str() {
+                ">" => {
+                    assert!(*at >= last_letter.unwrap() + SETTLE, "{at:?}");
+                    measured += 1;
+                }
+                "<" | "x" | " " => {}
+                _ => last_letter = Some(*at),
+            }
+        }
+        assert_eq!(measured, 3);
+        assert!(desk.log.last().unwrap().0 <= LONGEST + SETTLE, "quick letters, and still on time");
+    }
+
+    #[test]
     fn short_words_go_slowly_but_never_slower_than_typing() {
         let (mut flow, mut desk) = (glowing(), Pretend::default());
         drive(&mut flow, &mut desk, &[(0, "Hi")], None, 1000);
-        assert_eq!(desk.log.iter().map(|(at, e)| (at.as_millis(), e.as_str())).collect::<Vec<_>>(), [(0, "<"), (0, "H"), (18, "i"), (38, ">")]);
+        assert_eq!(desk.log.iter().map(|(at, e)| (at.as_millis(), e.as_str())).collect::<Vec<_>>(), [(0, "<"), (0, "H"), (18, "i"), (36, ">")]);
     }
 
     #[test]
