@@ -11,7 +11,7 @@ mod words;
 
 use crate::{
     assets::{Icon, icon},
-    pages::{page, setting},
+    pages::{fade, page, setting},
     state::{self},
     theme::{ActiveTheme, CONTENT_TOP, ROW, u},
     widgets::{Choice, Popup, Scrollbar, Segments, Toggle},
@@ -176,6 +176,7 @@ impl Render for SettingsPage {
                 page("settings", div().flex().flex_col().child(self.talking(window, cx)).child(self.around(cx)))
                     .track_scroll(&self.scroll),
             )
+            .child(fade(cx))
             .child(Scrollbar::new("settings-scrollbar", &self.scroll))
     }
 }

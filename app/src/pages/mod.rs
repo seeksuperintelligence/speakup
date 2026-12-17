@@ -14,7 +14,23 @@ use gpui::{App, Div, ElementId, SharedString, Stateful, div, prelude::*};
 /// A whole page: one column, at most `COLUMN` wide and centred, that scrolls between the top strip and
 /// the footer. Add `.track_scroll(..)` to the result to follow or move the scroll position.
 pub fn page(id: impl Into<ElementId>, content: impl IntoElement) -> Stateful<Div> {
-    div().id(id).size_full().overflow_y_scroll().child(column(div().pt(u(CONTENT_TOP - TOP)).pb(u(24.)).child(content)))
+    div().id(id).size_full().overflow_y_scroll().child(column(div().pt(u(CONTENT_TOP - TOP)).pb(u(FADE)).child(content)))
+}
+
+/// The bottom of a scrolling page fades into the background, so that a row cut by the footer reads as
+/// "more below". At the very end only the page's empty bottom lies under it.
+pub const FADE: f32 = 16.;
+
+/// Lay it over the bottom of a page, in a `relative` parent.
+pub fn fade(cx: &App) -> Div {
+    let bg = cx.theme().bg;
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(u(FADE))
+        .bg(gpui::linear_gradient(180., gpui::linear_color_stop(bg.opacity(0.), 0.), gpui::linear_color_stop(bg, 1.)))
 }
 
 /// The centred column alone, for a page that scrolls in its own way (such as a long list): full width,

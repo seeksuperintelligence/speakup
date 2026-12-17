@@ -150,7 +150,8 @@ pub const COLUMN_SIDE: f32 = 32.;
 /// The line at the bottom with the microphone and the key.
 pub const FOOTER: f32 = 48.;
 pub const FOOTER_SIDE: f32 = 20.;
-/// A setting: label left, control right.
-pub const ROW: f32 = 48.;
+/// A setting: label left, control right. 44 rather than the design's 48, so that all nine settings fit
+/// between the tabs and the footer of a 720 x 560 window.
+pub const ROW: f32 = 44.;
 /// Corner of buttons, fields and segmented controls.
 pub const RADIUS: f32 = 8.;
