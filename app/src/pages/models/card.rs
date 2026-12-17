@@ -239,7 +239,7 @@ fn actions(shown: &Shown, card: Size, theme: &Theme, cx: &mut Context<ModelsPage
             let button = if card == (Size::Small { narrow: true }) { button } else { button.icon(Icon::Download) };
             vec![button.into_any_element()]
         }
-        Doing::NoRoom => vec![no_room(theme)],
+        Doing::NoRoom => vec![no_room(card == Size::Large, theme)],
         Doing::Loading => vec![pause(false), cancel()],
         Doing::Paused => vec![pause(true), cancel()],
         Doing::Checking if card == Size::Large => vec![tag("Checking", None, theme)],
@@ -326,8 +326,9 @@ fn tag(text: &'static str, glyph: Option<Icon>, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// Download, greyed: the disk has too little room.
-fn no_room(theme: &Theme) -> AnyElement {
+/// Download, greyed: the disk has too little room. In a small card it is only the icon, so that the
+/// space that is missing fits beside it.
+fn no_room(label: bool, theme: &Theme) -> AnyElement {
     div()
         .id("action")
         .role(Role::Button)
@@ -335,9 +336,10 @@ fn no_room(theme: &Theme) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
+        .justify_center()
         .gap(u(7.))
         .h(u(BUTTON))
-        .px(u(14.))
+        .map(|el| if label { el.px(u(14.)) } else { el.w(u(BUTTON)) })
         .rounded(u(RADIUS))
         .border_1()
         .border_color(theme.surface_border)
@@ -346,7 +348,7 @@ fn no_room(theme: &Theme) -> AnyElement {
         .text_color(theme.text_3)
         .tooltip(tip("Not enough space", None))
         .child(icon(Icon::Download, 16.).text_color(theme.text_3))
-        .child("Download")
+        .when(label, |el| el.child("Download"))
         .into_any_element()
 }
 
