@@ -145,6 +145,7 @@ impl Drop for Keys {
 
 /// Turns what the listener heard into events, away from the thread the Mac waits for.
 fn report(inbox: &Receiver<Note>, shared: &Shared, layout: &Layout, events: &dyn Fn(KeyEvent)) {
+    crate::in_a_hurry();
     let mut recorder = Recorder::default();
     while let Ok(note) = inbox.recv() {
         events(match note {
@@ -217,6 +218,7 @@ fn is_down(code: u16) -> bool {
 }
 
 fn listen(shared: &Shared, notes: &Sender<Note>, ready: &Sender<Option<RunLoop>>) {
+    crate::in_a_hurry();
     let ear = Ear { shared, notes, machine: RefCell::default(), tap: RefCell::default(), lost: Cell::new(false) };
     let mask = [
         CGEventType::KeyDown,

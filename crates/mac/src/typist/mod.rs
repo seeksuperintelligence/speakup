@@ -114,6 +114,7 @@ impl Typist {
 }
 
 fn work(mut field: Option<Field>, app: Option<String>, inbox: &Receiver<Message>, events: &dyn Fn(TypistEvent)) {
+    crate::in_a_hurry();
     let mut flow = Flow::default();
     let mut away = false;
     let mut finishing: Option<(String, Sender<Report>, Instant)> = None;
