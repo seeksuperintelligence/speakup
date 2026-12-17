@@ -30,10 +30,11 @@ use std::{
 use wave::Wave;
 
 /// Wide enough for the longest pill plus its shadow.
-pub const WINDOW: (f32, f32) = (560., 152.);
+pub const WINDOW: (f32, f32) = (580., 180.);
 /// From the bottom of the pill to the Dock or the screen edge.
 const GAP: f32 = 22.;
-const PILL_HEIGHT: f32 = 44.;
+const PILL_HEIGHT: f32 = 52.;
+const RADIUS: f32 = 16.;
 const WIDEST: f32 = 480.;
 /// How long the pill takes to leave.
 const FADE: Duration = Duration::from_millis(170);
@@ -45,17 +46,17 @@ const PATIENCE: Duration = Duration::from_millis(80);
 /// The last sound runs out of the waveform before the pill says that it is still working.
 const RUN_OUT: Duration = Duration::from_millis(260);
 
-const SIDE: f32 = 18.;
-const BETWEEN: f32 = 12.;
-const DOT: f32 = 8.;
+const SIDE: f32 = 16.;
+const BETWEEN: f32 = 14.;
+const DOT: f32 = 10.;
 const ICON: f32 = 16.;
 /// The room for the words. It does not follow them, so nothing jumps while they come in.
 const WORDS: f32 = 320.;
 const CARET: f32 = 2.;
 /// SF Pro at the app's one size, for words and messages alike.
 const TEXT: f32 = 15.;
-/// The time is a number, so it takes the size of numbers.
-const CLOCK: f32 = 14.;
+/// The time is a quiet number beside the sound.
+const CLOCK: f32 = 13.;
 /// Room for the button's own padding, which reaches past the pill's side margin.
 const BUTTON_OUT: f32 = 10.;
 const BUTTON_HEIGHT: f32 = 28.;
@@ -64,8 +65,8 @@ fn white() -> Hsla {
     rgb(0xf9fafb).into()
 }
 
-const TOP: u32 = 0x17171a;
-const BOTTOM: u32 = 0x0c0c0e;
+const TOP: u32 = 0x222226;
+const BOTTOM: u32 = 0x161619;
 
 /// The colour of the pill at a height, 0 at the top and 1 at the bottom.
 fn shade(height: f32) -> Hsla {
@@ -447,7 +448,7 @@ impl PillView {
             )
             .children((0..6).map(|ix| {
                 // In thin stripes, each in the colour the pill has at that height, so the edge has no box.
-                let base = shade((10. + 4. * ix as f32 + 2.) / PILL_HEIGHT);
+                let base = shade(((PILL_HEIGHT - 24.) / 2. + 4. * ix as f32 + 2.) / PILL_HEIGHT);
                 div().absolute().left_0().top(px(4. * ix as f32)).h(px(4.)).w(px(36.)).opacity(soft).bg(linear_gradient(
                     90.,
                     linear_color_stop(base, 0.),
@@ -460,6 +461,11 @@ impl PillView {
 
 fn one_line(text: &str) -> String {
     text.replace(['\n', '\r'], " ")
+}
+
+/// The 1 px of light along the top edge, inside the pill.
+fn highlight() -> BoxShadow {
+    BoxShadow { inset: true, ..shadow(0xffffff14, 1., 0., 0.) }
 }
 
 fn shadow(color: u32, y: f32, blur: f32, spread: f32) -> BoxShadow {
@@ -502,18 +508,19 @@ impl Render for PillView {
                 .relative()
                 .w(px(self.width.at))
                 .h(px(PILL_HEIGHT))
-                .rounded(px(PILL_HEIGHT / 2.))
+                .rounded(px(RADIUS))
                 .bg(linear_gradient(180., linear_color_stop(rgb(TOP), 0.), linear_color_stop(rgb(BOTTOM), 1.)))
-                // A dark line outside for white pages and a light one inside for dark windows.
-                .shadow(vec![shadow(0x00000099, 0., 0., 1.), shadow(0x00000057, 10., 26., 0.), shadow(0x00000042, 3., 8., 0.)])
+                // A dark line outside for white pages, a light one inside for dark windows, and the light
+                // that catches the top edge.
+                .shadow(vec![shadow(0x00000099, 0., 0., 1.), shadow(0x000000aa, 16., 40., 0.), highlight()])
                 .opacity(self.shown)
                 .font(system(gpui::FontWeight::NORMAL))
                 .text_size(px(TEXT))
                 .line_height(px(20.))
                 .text_color(white())
-                .child(div().absolute().inset_0().rounded(px(PILL_HEIGHT / 2.)).overflow_hidden().children(layers))
+                .child(div().absolute().inset_0().rounded(px(RADIUS)).overflow_hidden().children(layers))
                 .child(
-                    div().absolute().inset_0().rounded(px(PILL_HEIGHT / 2.)).border_1().border_color(rgba(0xffffff30)),
+                    div().absolute().inset_0().rounded(px(RADIUS)).border_1().border_color(rgba(0xffffff24)),
                 ),
         )
     }

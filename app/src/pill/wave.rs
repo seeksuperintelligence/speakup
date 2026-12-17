@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 const BARS: usize = 24;
 const BAR: f32 = 3.;
 const PITCH: f32 = 6.;
-const HEIGHT: f32 = 24.;
+const HEIGHT: f32 = 28.;
 /// A silent bar is a dot, so silence looks calm and not broken.
-const DOT: f32 = 4.;
+const DOT: f32 = 3.;
 pub const WIDTH: f32 = BARS as f32 * PITCH - (PITCH - BAR);
 /// How long one bar listens.
 const BAR_SECONDS: f32 = 0.062;
