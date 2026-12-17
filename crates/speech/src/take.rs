@@ -262,20 +262,76 @@ fn stream(
                             can_go_on(st.finalize())?;
                         }
                         emit(&st, take, fed, true);
+                        drop(st);
+                        close(session, run, set, vad, sound, (begin, fed), take, out)?;
                         break;
                     }
                 }
                 Input::End => {
                     let released = Instant::now();
-                    can_go_on(st.feed(&vec![0.0; set.tail_ms as usize * MS]))?;
+                    // finalize gives the last word its lookahead itself, as silence
                     can_go_on(st.finalize())?;
                     emit(&st, take, fed, true);
+                    drop(st);
+                    close(session, run, set, vad, sound, (begin, fed), take, out)?;
                     return Ok(Some(released));
                 }
                 Input::Cancel => return Ok(None),
             }
         }
     }
+}
+
+/// Most sound read again for the closing mark: enough for the last sentence.
+const MARK_WINDOW: usize = 6_000 * MS;
+
+/// Marks that close a sentence.
+const CLOSING: [char; 3] = ['.', '?', '!'];
+
+/// Parakeet Unified's stream never writes the mark after its last word ("my plan" where one decode
+/// of the same sound says "my plan?"), so sentences on both sides of a rest ran together. The end
+/// of the stream is read once more in one go, and its closing mark is added when it closes the
+/// same last word. Only the mark is taken: the words stay the stream's own.
+#[allow(clippy::too_many_arguments)]
+fn close(
+    session: &mut t::Session,
+    run: &t::RunOptions,
+    set: &Settings,
+    vad: &Vad,
+    sound: &Sound,
+    (begin, to): (usize, usize),
+    take: &mut Take,
+    out: &mut dyn FnMut(Piece),
+) -> t::Result<()> {
+    let Some(last) = take.live.split_whitespace().last() else { return Ok(()) };
+    if !last.ends_with(char::is_alphanumeric) {
+        return Ok(());
+    }
+    let spoke_until = activity(vad.probs(), begin / FRAME, 0.5, 2).speech.map_or(to, |(_, end)| end * FRAME);
+    let end = (spoke_until + set.tail_ms as usize * MS).clamp(begin, to);
+    let mut pcm = sound.part(end.saturating_sub(MARK_WINDOW).max(begin), end).to_vec();
+    pcm.extend(std::iter::repeat_n(0.0, set.tail_ms as usize * MS));
+    let text = match session.run(&pcm, run) {
+        Ok(r) => r.text,
+        Err(e @ t::Error::Aborted { .. }) => return Err(e),
+        Err(e) => {
+            log::warn!("speech: no closing mark: {e}");
+            return Ok(());
+        }
+    };
+    let mark = mark_after(&text, last);
+    if !mark.is_empty() {
+        take.live.push_str(mark);
+        out(Piece { append: mark, guess: "", heard_ms: (to / MS) as u64 });
+    }
+    Ok(())
+}
+
+/// The closing mark of `text` when its last word is `last`.
+fn mark_after<'a>(text: &'a str, last: &str) -> &'a str {
+    let Some(end) = text.split_whitespace().last() else { return "" };
+    let word = end.trim_end_matches(CLOSING);
+    if word.to_lowercase() == last.to_lowercase() { &end[word.len()..] } else { "" }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -324,6 +380,15 @@ mod tests {
         // a model that changes its mind waits, and the end still fits behind what stands there
         assert_eq!(s.new_in(" Hello word, how are", false), "");
         assert_eq!(s.new_in(" Hello word, how are you", true), " are you");
+    }
+
+    #[test]
+    fn a_closing_mark_needs_the_same_last_word() {
+        assert_eq!(mark_after("Can you tell Sarah it moved to four o'clock?", "o'clock"), "?");
+        assert_eq!(mark_after("my plan.", "Plan"), ".");
+        assert_eq!(mark_after("my plans.", "plan"), "");
+        assert_eq!(mark_after("my plan", "plan"), "");
+        assert_eq!(mark_after("", "plan"), "");
     }
 
     #[test]
