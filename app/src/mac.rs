@@ -1,0 +1,98 @@
+//! The few things GPUI does not offer on macOS, done on the real NSWindow with objc2.
+//! Everything here must run on the main thread, which is where GPUI calls our code anyway.
+
+use gpui::{App, Bounds, DisplayId, Pixels, Window, point, px, size};
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{
+    NSEvent, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+/// The NSWindow behind a GPUI window.
+pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+    // Spelled out, because `Window` also has its own `window_handle()` that returns something else.
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+    // SAFETY: GPUI hands out its live GPUIView, and we are on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    view.window()
+}
+
+/// Turns a GPUI popup window into an overlay: above everything, on every Space and over full screen
+/// apps, never key, and clicks fall through to whatever is below.
+pub fn make_overlay(window: &NSWindow) {
+    // GPUI made it a titled panel, which brings a system shadow and corner mask. `NonactivatingPanel`
+    // was set when the panel was created, which is the only moment macOS takes it into account.
+    window.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+    window.setHasShadow(false);
+    window.setOpaque(false);
+    window.setIgnoresMouseEvents(true);
+    // The level of menu bar extras: above normal and floating windows and the Dock.
+    window.setLevel(NSStatusWindowLevel);
+    window.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::CanJoinAllApplications
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    window.setHidesOnDeactivate(false);
+    window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+    window.setExcludedFromWindowsMenu(true);
+}
+
+/// Shows a window without activating our app or making the window key.
+pub fn show_without_focus(window: &NSWindow) {
+    window.orderFrontRegardless();
+}
+
+pub fn hide(window: &NSWindow) {
+    window.orderOut(None);
+}
+
+/// The screen the user is working on: the one with the focused window, else the one with the pointer.
+pub fn active_screen() -> Option<Retained<NSScreen>> {
+    let main_thread = MainThreadMarker::new()?;
+    NSScreen::mainScreen(main_thread).or_else(|| {
+        let pointer = NSEvent::mouseLocation();
+        NSScreen::screens(main_thread).into_iter().find(|screen| contains(screen.frame(), pointer))
+    })
+}
+
+fn contains(rect: NSRect, at: NSPoint) -> bool {
+    (rect.origin.x..rect.origin.x + rect.size.width).contains(&at.x)
+        && (rect.origin.y..rect.origin.y + rect.size.height).contains(&at.y)
+}
+
+/// Puts a window at the bottom centre of a screen, `gap` points above the Dock or the screen edge.
+pub fn place_bottom_center(window: &NSWindow, screen: &NSScreen, width: f64, height: f64, gap: f64) {
+    let visible = screen.visibleFrame();
+    let frame = NSRect::new(
+        NSPoint::new(
+            (visible.origin.x + (visible.size.width - width) / 2.).round(),
+            (visible.origin.y + gap).round(),
+        ),
+        NSSize::new(width, height),
+    );
+    window.setFrame_display(frame, false);
+}
+
+/// Who has the keyboard right now. Only used to prove that the pill never changes it.
+pub fn frontmost_app() -> String {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .and_then(|app| app.localizedName())
+        .map_or("none".into(), |name| name.to_string())
+}
+
+/// `bounds` moved so that it lies on the display, in the display's own coordinates (GPUI's convention).
+pub fn fit_on_display(bounds: Bounds<Pixels>, display: DisplayId, cx: &App) -> Bounds<Pixels> {
+    let Some(display) = cx.find_display(display) else { return bounds };
+    let visible = display.visible_bounds();
+    let wanted = size(bounds.size.width.min(visible.size.width), bounds.size.height.min(visible.size.height));
+    let x = bounds.origin.x.clamp(visible.left(), (visible.right() - wanted.width).max(visible.left()));
+    let y = bounds.origin.y.clamp(visible.top(), (visible.bottom() - wanted.height).max(visible.top()));
+    Bounds::new(point(x.max(px(0.)), y), wanted)
+}
