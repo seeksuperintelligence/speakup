@@ -14,6 +14,7 @@ impl Microphone {
     pub fn open(uid: &str, hear: impl FnMut(&[f32]) + Send + 'static, event: impl Fn(Event) + Send + Sync + 'static) -> Result<Self> {
         #[cfg(feature = "rehearsal")]
         if let Some(path) = std::env::var_os("SPEAKUP_MIC_FILE") {
+            anyhow::ensure!(!rehearsal::is_unplugged(), "This microphone is not connected. Connect it or choose another one.");
             return Ok(Microphone::File(rehearsal::File::play(path.as_ref(), hear, event)?));
         }
         Ok(Microphone::Real(Recording::start(uid, hear, event)?))
@@ -64,7 +65,15 @@ mod rehearsal {
         time::{Duration, Instant},
     };
 
+    /// Set once `SPEAKUP_MIC_LOST` pulled the plug: from then on no input opens, as when a dock with all of them is gone.
+    static UNPLUGGED: AtomicBool = AtomicBool::new(false);
+
+    pub fn is_unplugged() -> bool {
+        UNPLUGGED.load(Ordering::Relaxed)
+    }
+
     /// A 16 kHz mono 16 bit WAV file, played into the app at normal speed and followed by silence.
+    /// `SPEAKUP_MIC_LOST=<ms>` unplugs it that long after it started.
     pub struct File {
         stop: Arc<AtomicBool>,
         thread: JoinHandle<()>,
@@ -80,12 +89,18 @@ mod rehearsal {
             let samples: Vec<f32> = bytes[start..].chunks_exact(2).map(|two| i16::from_le_bytes([two[0], two[1]]) as f32 / 32768.).collect();
             let stop = Arc::new(AtomicBool::new(false));
             let stopped = stop.clone();
+            let lost = std::env::var("SPEAKUP_MIC_LOST").ok().and_then(|ms| ms.trim().parse().ok()).map(Duration::from_millis);
             let thread = std::thread::spawn(move || {
                 event(Event::Started);
                 let begin = Instant::now();
                 let quiet = [0.; 320];
                 for piece in 0u32.. {
                     if stopped.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if lost.is_some_and(|lost| begin.elapsed() >= lost) {
+                        UNPLUGGED.store(true, Ordering::Relaxed);
+                        event(Event::Lost("The test input was disconnected.".into()));
                         return;
                     }
                     let at = piece as usize * 320;
