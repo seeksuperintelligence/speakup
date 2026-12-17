@@ -45,6 +45,8 @@ pub enum ModelState {
     /// `speed` is in bytes per second, 0 while it is not known yet.
     Downloading { done: u64, speed: u64 },
     Paused { done: u64 },
+    /// The connection dropped, and the download tries again by itself soon.
+    Waiting { done: u64 },
     /// Everything is here and the SHA-256 is being computed.
     Checking,
     Ready,

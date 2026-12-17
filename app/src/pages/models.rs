@@ -71,7 +71,7 @@ impl Doing {
             // 0 means that nobody has looked at the disk yet.
             ModelState::Absent if state.free_bytes > 0 && state.free_bytes < info.bytes => Doing::NoRoom,
             ModelState::Absent => Doing::Get,
-            ModelState::Downloading { .. } => Doing::Loading,
+            ModelState::Downloading { .. } | ModelState::Waiting { .. } => Doing::Loading,
             ModelState::Paused { .. } => Doing::Paused,
             ModelState::Checking => Doing::Checking,
             ModelState::Failed { .. } => Doing::Retry,
@@ -190,7 +190,7 @@ impl ModelsPage {
         let id = info.id;
         let send = |command: Command| once(move |_, _, cx| state::act(command.clone(), cx));
         let fraction = match model {
-            ModelState::Downloading { done, .. } | ModelState::Paused { done } => *done as f32 / info.bytes.max(1) as f32,
+            ModelState::Downloading { done, .. } | ModelState::Paused { done } | ModelState::Waiting { done } => *done as f32 / info.bytes.max(1) as f32,
             _ => 0.,
         };
         let ring = |color| progress_ring(fraction, 30., color, theme.line);
@@ -210,8 +210,9 @@ impl ModelsPage {
                 .child(icon(Icon::ArrowDown, 16.).text_color(theme.text_3))
                 .tooltip(tip("Not enough space", None))
                 .into_any_element(),
+            // While the connection is gone nothing arrives, so the ring is grey until it does again.
             Doing::Loading => round("Pause", theme)
-                .child(ring(theme.accent).child(icon(Icon::Pause, 14.).text_color(theme.text)))
+                .child(ring(if matches!(model, ModelState::Waiting { .. }) { theme.rest } else { theme.accent }).child(icon(Icon::Pause, 14.).text_color(theme.text)))
                 .on_click(send(Command::Pause(id)))
                 .into_any_element(),
             Doing::Paused => round("Resume", theme)
@@ -335,6 +336,7 @@ fn second_line(info: &ModelInfo, model: &ModelState, doing: Doing, state: &State
         (Doing::NoRoom, ..) => format!("Needs {}, {} free", size(info.bytes), space(state.free_bytes)),
         (_, ModelState::Downloading { done, speed }, _) => progress(*done, info.bytes, *speed),
         (_, ModelState::Paused { done }, _) => format!("Paused at {}%", percent(*done, info.bytes)),
+        (_, ModelState::Waiting { .. }, _) => "The connection dropped".into(),
         (_, ModelState::Checking, _) => "Checking".into(),
         (_, ModelState::Failed { why, .. }, _) => why.clone(),
         (Doing::Broken, _, Engine::Failed(why)) => why.clone(),

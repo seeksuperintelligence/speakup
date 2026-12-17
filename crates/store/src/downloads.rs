@@ -284,7 +284,7 @@ impl Inner {
     /// What the other running downloads still need on the disk.
     pub fn promised_to_others(&self, id: &str) -> u64 {
         let left = |id: &str, state: &ModelState| match state {
-            ModelState::Downloading { done, .. } => (self.find)(id).map_or(0, |s| s.bytes.saturating_sub(*done)),
+            ModelState::Downloading { done, .. } | ModelState::Waiting { done } => (self.find)(id).map_or(0, |s| s.bytes.saturating_sub(*done)),
             _ => 0,
         };
         self.jobs().iter().filter(|(other, job)| **other != id && job.run.is_some()).map(|(other, job)| left(other, &job.state)).sum()

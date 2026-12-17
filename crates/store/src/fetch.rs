@@ -282,7 +282,7 @@ impl Tracker<'_> {
     /// The connection is gone and the next try comes soon.
     fn waiting(&mut self, done: u64) {
         self.samples.clear();
-        self.inner.report(self.id, self.run, ModelState::Downloading { done, speed: 0 });
+        self.inner.report(self.id, self.run, ModelState::Waiting { done });
     }
 }
 
