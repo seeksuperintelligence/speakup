@@ -388,6 +388,8 @@ impl Live {
     fn watch_mics(&mut self, on: bool, state: &mut State) {
         self.meters = None;
         if !on {
+            // Empty levels tell another list that is still on screen to ask again.
+            state.mic_levels.clear();
             return;
         }
         // Opening a Bluetooth headset lowers the quality of the music it plays, and opening an iPhone takes

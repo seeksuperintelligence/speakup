@@ -97,7 +97,9 @@ impl MicList {
             && state.allowed.microphone == Permission::Granted
             && !state.mics.is_empty();
         let changed = self.measured.0 != state.mics || self.measured.1 != state.settings.mic;
-        if wanted == self.watching && !(wanted && changed) {
+        // The footer's list of inputs shares the meters, and closing it stopped them.
+        let stopped = self.watching && state.mic_levels.is_empty();
+        if wanted == self.watching && !(wanted && (changed || stopped)) {
             return;
         }
         self.measured = (state.mics.clone(), state.settings.mic.clone());
