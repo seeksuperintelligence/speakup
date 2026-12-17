@@ -5,7 +5,7 @@ pub struct ModelInfo {
     /// Stable, and also the name of the file on disk without its ending.
     pub id: &'static str,
     pub name: &'static str,
-    /// One short sentence in plain words.
+    /// What it is good at, in a few plain words, for its card.
     pub about: &'static str,
     /// For example "handy-computer/parakeet-unified-en-0.6b-gguf".
     pub repo: &'static str,
@@ -77,7 +77,7 @@ pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "parakeet-unified-en-0.6b-Q4_K_M",
         name: "Parakeet Unified",
-        about: "English, with the words showing while you talk.",
+        about: "Types while you speak",
         repo: "handy-computer/parakeet-unified-en-0.6b-gguf",
         file: "parakeet-unified-en-0.6b-Q4_K_M.gguf",
         revision: "843b1b175ace04f5a89d379c79e2518c0d065b25",
@@ -92,7 +92,7 @@ pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "cohere-transcribe-2.0-nano-Q8_0",
         name: "Cohere Nano",
-        about: "Accurate text in 14 languages from a small model.",
+        about: "Quick, in 14 languages",
         repo: "handy-computer/cohere-transcribe-2.0-nano-gguf",
         file: "cohere-transcribe-2.0-nano-Q8_0.gguf",
         revision: "e964315c3683c5c767418452ccce0819f455ac11",
@@ -107,7 +107,7 @@ pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "nemotron-labs-unified-asr-0.6b-Q8_0",
         name: "Nemotron Unified",
-        about: "25 European languages, with the words showing while you talk.",
+        about: "Types while you speak, 25 languages",
         repo: "handy-computer/nemotron-labs-unified-asr-0.6b-gguf",
         file: "nemotron-labs-unified-asr-0.6b-Q8_0.gguf",
         revision: "b4e9896606dea32ab54d35ad8751e54864fb1af2",
@@ -122,7 +122,7 @@ pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "whisper-large-v3-turbo-Q8_0",
         name: "Whisper Turbo",
-        about: "Almost any language, also the less common ones.",
+        about: "Knows 100 languages",
         repo: "handy-computer/whisper-large-v3-turbo-gguf",
         file: "whisper-large-v3-turbo-Q8_0.gguf",
         revision: "18ada752005f5fddef499256f9a458d0b37a203a",
@@ -137,7 +137,7 @@ pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "cohere-transcribe-2.0-Q4_K_M",
         name: "Cohere Large",
-        about: "The fewest mistakes in 14 languages.",
+        about: "The fewest mistakes, 14 languages",
         repo: "handy-computer/cohere-transcribe-2.0-gguf",
         file: "cohere-transcribe-2.0-Q4_K_M.gguf",
         revision: "c5ee570b152bafdede71a08da15a10526d889209",
