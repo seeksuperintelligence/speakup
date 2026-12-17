@@ -33,9 +33,12 @@ pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
                     .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx))
                     .into_any_element()
             }
-            Permission::Unasked | Permission::Denied => link("allow-typing", "Allow typing", None, &theme)
-                .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx))
-                .into_any_element(),
+            // Since macOS 27.3 asking adds nothing to the list it opens, so the one step to take goes along.
+            Permission::Unasked | Permission::Denied => {
+                link("allow-typing", "Allow typing", Some("Under System & App Protection Override, click + and add SpeakUp"), &theme)
+                    .on_click(|_, _, cx| state::act(Command::AllowAccessibility, cx))
+                    .into_any_element()
+            }
         }
     };
     let undo = state.deleted.as_ref().is_some_and(|deleted| deleted.at.elapsed() < UNDO);
