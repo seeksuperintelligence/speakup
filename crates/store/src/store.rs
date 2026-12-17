@@ -145,11 +145,11 @@ impl Store {
         }
     }
 
-    /// The running dictation is not wanted.
-    pub fn drop_draft(&self) {
+    /// This dictation is not wanted. A newer one that is already running keeps its draft.
+    pub fn drop_draft(&self, id: u64) {
         let mut now = self.shared.now();
-        if let Some(draft) = now.draft.take() {
-            now.ended = now.ended.max(draft.id);
+        now.ended = now.ended.max(id);
+        if now.draft.take_if(|draft| draft.id <= id).is_some() {
             now.todo.draft = true;
             self.shared.changed.notify_all();
         }

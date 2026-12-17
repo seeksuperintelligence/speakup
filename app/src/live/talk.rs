@@ -513,7 +513,7 @@ impl Live {
             }
         }
         self.let_go(id);
-        self.store.drop_draft();
+        self.store.drop_draft(id);
         self.rest(state);
     }
 

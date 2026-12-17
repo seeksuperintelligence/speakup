@@ -150,7 +150,7 @@ fn an_ended_draft_does_not_come_back() {
     store.draft(&entry(id, "half"));
     let next = store.next_id();
     store.draft(&entry(next, "cancelled"));
-    store.drop_draft();
+    store.drop_draft(next);
     store.draft(&entry(next, "cancelled late"));
     drop(store);
     assert!(!dir.join("draft.json").exists());
@@ -167,6 +167,22 @@ fn the_next_dictation_may_start_before_the_last_one_is_added() {
     assert!(store.flush());
     assert!(dir.join("draft.json").exists());
     assert_eq!(texts(&store), ["first done"]);
+}
+
+#[test]
+fn dropping_an_older_dictation_keeps_the_running_draft() {
+    let dir = test_dir("drop-older");
+    let store = Store::open(&dir).unwrap();
+    let (first, second) = (store.next_id(), store.next_id());
+    store.draft(&entry(second, "second"));
+    // The first one ended with nothing heard while the second one is spoken.
+    store.drop_draft(first);
+    store.draft(&entry(second, "second grows"));
+    assert!(store.flush());
+    // The files as a crash would leave them.
+    let after = test_dir("drop-older-after");
+    fs::copy(dir.join("draft.json"), after.join("draft.json")).unwrap();
+    assert_eq!(texts(&Store::open(&after).unwrap()), ["second grows"]);
 }
 
 #[test]
