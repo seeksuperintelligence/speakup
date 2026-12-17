@@ -375,6 +375,10 @@ impl Live {
     }
 
     pub(super) fn typing(&mut self, id: u64, event: TypistEvent, state: &mut State) {
+        // A report of a dictation that Esc already ended was on its way: its light would come back after Esc.
+        if self.take(id).is_none() {
+            return;
+        }
         match event {
             TypistEvent::Lit { word, caret } if state.settings.glow => return self.lights.word(word, caret),
             // The setting was switched off during the dictation: no more light, and even letters again.
