@@ -197,6 +197,7 @@ fn main() {
         studio.shot(window.into(), &format!("{look}-welcome"));
     }
 
+    history(&mut studio);
     settings(&mut studio);
     pills(&mut studio);
 }
@@ -271,5 +272,62 @@ fn settings(studio: &mut Studio) {
         studio.set(|state| state.recorder = state::Recorder::Refused { tried: "⌘Space".into(), why: "macOS uses this one. Pick another" });
         studio.shot(any, &format!("{look}-settings-refused"));
         studio.set(|state| state.recorder = state::Recorder::Off);
+    }
+}
+
+/// Every state of the History page. Positions are for the default window size.
+fn history(studio: &mut Studio) {
+    if !studio.filter.is_empty() && !studio.filter.contains("history") {
+        return;
+    }
+    let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        studio.set(|_| {});
+        let window = studio.window(theme, DEFAULT_SIZE);
+        let any: AnyWindowHandle = window.into();
+        let name = |state: &str| format!("history-{look}-{state}");
+        studio.go(window, Section::History);
+
+        studio.pointer(any, at(500., 110.));
+        studio.settle();
+        studio.shot(any, &name("pointer"));
+        studio.click(any, at(380., 138.));
+        studio.shot(any, &name("copied"));
+        studio.click(any, at(490., 138.));
+        studio.shot(any, &name("heard"));
+        studio.click(any, at(490., 138.));
+        studio.pointer(any, at(60., 400.));
+
+        studio.keys(any, &["down", "down", "down"]);
+        studio.shot(any, &name("keys"));
+        studio.keys(any, &["backspace"]);
+        studio.shot(any, &name("deleted"));
+        studio.keys(any, &["cmd-z"]);
+        studio.shot(any, &name("undone"));
+
+        studio.keys(any, &["cmd-f", "t", "h", "e", "space", "n", "o"]);
+        studio.shot(any, &name("search"));
+        studio.keys(any, &["x", "y"]);
+        studio.shot(any, &name("nothing-found"));
+        studio.keys(any, &["escape", "escape"]);
+
+        studio.set(|state| {
+            let entries = state.history.clone();
+            state.history = (0..38).map(|ix| speakup_core::Entry { id: 100 - ix as u64, at: entries[0].at - ix * 9000, ..entries[ix as usize % entries.len()].clone() }).collect();
+        });
+        studio.click(any, at(390., 552.));
+        studio.shot(any, &name("fewer"));
+        studio.click(any, at(390., 552.));
+        studio.shot(any, &name("fewer-done"));
+        studio.click(any, at(740., 552.));
+        studio.shot(any, &name("delete-all"));
+        studio.click(any, at(390., 552.));
+        studio.shot(any, &name("empty"));
+    }
+    for (size, zoom, name) in [((720., 480.), 1., "history-small"), ((780., 580.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
+        studio.set(|state| state.settings.zoom = zoom);
+        let window = studio.window(Theme::dark(), size);
+        studio.go(window, Section::History);
+        studio.shot(window.into(), name);
     }
 }

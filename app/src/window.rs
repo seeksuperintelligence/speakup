@@ -107,7 +107,9 @@ impl MainWindow {
     pub fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if self.section != section {
             self.section = section;
-            window.focus(&self.focus_handle, cx);
+            // The arrow keys move through the history as soon as it is there.
+            let focus = if section == Section::History { self.history.focus_handle(cx) } else { self.focus_handle.clone() };
+            window.focus(&focus, cx);
             cx.notify();
         }
     }
