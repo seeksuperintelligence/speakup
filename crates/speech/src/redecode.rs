@@ -1,6 +1,6 @@
 //! Live text from a model that cannot stream: decode the open segment again every few hundred
 //! milliseconds, hand out words that two passes agree on, close the segment at a pause.
-use crate::agree::Agreement;
+use crate::agree::{Agreement, Sure};
 use crate::sound::Sound;
 use crate::vad::{FRAME, Vad, activity, quietest};
 use std::time::{Duration, Instant};
@@ -15,6 +15,8 @@ pub struct Settings {
     /// Passes that must agree, and newest words that always wait.
     pub agree: usize,
     pub hold: usize,
+    /// After this much quiet the last word is complete and need not wait for another one.
+    pub settle_ms: u32,
     /// A pause this long closes the segment for good.
     pub cut_silence_ms: u32,
     /// From this length on, a shorter pause will do; at `max_segment_ms` it is cut at the quietest point.
@@ -37,7 +39,8 @@ impl Default for Settings {
             max_duty: 0.6,
             agree: 2,
             hold: 1,
-            cut_silence_ms: 700,
+            settle_ms: 250,
+            cut_silence_ms: 1_500,
             soft_segment_ms: 12_000,
             max_segment_ms: 20_000,
             lead_ms: 300,
@@ -107,7 +110,7 @@ impl<'a> Redecode<'a> {
         let len = self.sound.len() - begin;
         let quiet_ms = a.quiet * FRAME / MS;
         let long = len > self.set.soft_segment_ms as usize * MS;
-        let need = if long { self.set.cut_silence_ms / 3 } else { self.set.cut_silence_ms };
+        let need = if long { self.set.cut_silence_ms.min(400) } else { self.set.cut_silence_ms };
         if quiet_ms >= need as usize {
             let end = (last * FRAME + self.set.tail_ms as usize * MS).min(self.sound.len());
             return self.close(begin, end, end);
@@ -119,14 +122,22 @@ impl<'a> Redecode<'a> {
             let cut = quietest(self.vad.probs(), from..to).map_or(self.sound.len(), |f| f * FRAME + FRAME / 2);
             return self.close(begin, cut, cut);
         }
-        let fresh = self.sound.len() - self.last_pass;
-        let by_cost = self.last_cost.as_secs_f32() / self.set.max_duty.max(0.05) * 16_000.0;
-        let wait = (self.set.interval_ms as usize * MS).max(by_cost as usize);
-        if fresh < wait || (quiet_ms > 400 && self.last_pass > last * FRAME + 300 * MS) {
-            return Ok(Step::default());
+        // in a pause one pass is enough: the model has heard every word to its end
+        let settle = self.set.settle_ms as usize;
+        let paused = quiet_ms >= settle;
+        if paused {
+            if self.last_pass >= last * FRAME + settle * MS {
+                return Ok(Step::default());
+            }
+        } else {
+            let fresh = self.sound.len() - self.last_pass;
+            let by_cost = self.last_cost.as_secs_f32() / self.set.max_duty.max(0.05) * 16_000.0;
+            if fresh < (self.set.interval_ms as usize * MS).max(by_cost as usize) {
+                return Ok(Step::default());
+            }
         }
         let text = self.decode(begin, self.sound.len(), false)?;
-        let sure = self.agree.update(&text);
+        let sure = self.agree.update(&text, paused);
         Ok(Step { committed: self.join(&sure), tentative: self.agree.tentative().join(" "), decoded: true, closed_segment: false })
     }
 
@@ -143,10 +154,10 @@ impl<'a> Redecode<'a> {
 
     fn close(&mut self, begin: usize, end: usize, next: usize) -> t::Result<Step> {
         let text = self.decode(begin, end, true)?;
-        let words = self.agree.finish(&text);
+        let sure = self.agree.finish(&text);
         self.start = next;
         self.last_pass = next;
-        Ok(Step { committed: self.join(&words), tentative: String::new(), decoded: true, closed_segment: true })
+        Ok(Step { committed: self.join(&sure), tentative: String::new(), decoded: true, closed_segment: true })
     }
 
     fn decode(&mut self, begin: usize, end: usize, last: bool) -> t::Result<String> {
@@ -173,12 +184,9 @@ impl<'a> Redecode<'a> {
         }
     }
 
-    fn join(&mut self, words: &[String]) -> String {
-        if words.is_empty() {
-            return String::new();
-        }
-        let s = if self.wrote { format!(" {}", words.join(" ")) } else { words.join(" ") };
-        self.wrote = true;
-        s
+    fn join(&mut self, sure: &Sure) -> String {
+        let text = sure.text(!self.wrote);
+        self.wrote |= !text.is_empty();
+        text
     }
 }
