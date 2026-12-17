@@ -106,10 +106,13 @@ fn line(
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
                 .min_w_0()
+                // A step to take is never cut short: it is the only way on, so it wraps to a second line
+                // and the box grows. A name (of a key or an input) is cut, as in the design.
                 .child(
                     div()
-                        .truncate()
+                        .when(!todo, |el| el.truncate())
                         .font_weight(MEDIUM)
                         .text_color(if todo { theme.accent_text } else { theme.text })
                         .child(name.into()),
