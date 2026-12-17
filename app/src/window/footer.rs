@@ -50,7 +50,7 @@ pub fn footer(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .px(u(FOOTER_SIDE))
         .text_size(u(13.))
         .line_height(u(18.))
-        .text_color(theme.text_3)
+        .text_color(theme.text_quiet)
         .child(div().flex().min_w_0().child(microphone))
         .child(div().flex().flex_none().child(key))
         .when(undo, |el| {
@@ -115,12 +115,13 @@ fn microphone(state: &State, _: &mut Window, cx: &App) -> impl IntoElement + use
             div()
                 .flex()
                 .items_center()
-                .gap(u(6.))
+                // 8 in the design; the microphone's drawing has a pixel of air on its right.
+                .gap(u(7.))
                 .h(u(28.))
                 .min_w_0()
-                .text_color(theme.text_3)
+                .text_color(theme.text_quiet)
                 .hover(move |style| style.text_color(theme.text))
-                .child(icon(Icon::Mic, 16.).text_color(theme.text_3))
+                .child(icon(Icon::Mic, 16.).text_color(theme.text_quiet))
                 .child(div().truncate().child(name)),
         )
         .on_open(|open, _, cx| state::act(Command::WatchMics(open), cx))
@@ -167,11 +168,10 @@ fn small_cap(symbol: String, down: bool, theme: &Theme) -> impl IntoElement + us
         .justify_center()
         .min_w(u(22.))
         .h(u(22.))
-        .px(u(5.))
+        .px(u(4.))
         .rounded(u(6.))
         .bg(if down { theme.accent_fill } else { theme.fill })
         .text_color(if down { theme.on_accent } else { theme.text })
-        .font_weight(MEDIUM)
         .child(symbol)
 }
 

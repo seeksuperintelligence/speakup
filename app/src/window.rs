@@ -165,7 +165,7 @@ impl MainWindow {
             .text_size(u(TAB_TEXT))
             .line_height(u(20.))
             .font_weight(MEDIUM)
-            .text_color(if selected { theme.text } else { theme.text_2 })
+            .text_color(if selected { theme.text } else { theme.text.opacity(0.6) })
             .cursor_pointer()
             .hover(move |style| style.text_color(theme.text))
             .focus_visible(focus_ring(&theme))
