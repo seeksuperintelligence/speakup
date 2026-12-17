@@ -17,10 +17,11 @@ use std::{collections::HashMap, time::Duration};
 const TICK: Duration = Duration::from_millis(50);
 const BARS: usize = 18;
 
-/// Whether the list shows how loud this input is. Opening a Bluetooth headset lowers the sound of the music
-/// on it, and opening an iPhone takes that phone over, so those two only count once they are chosen.
-pub fn shows_level(mic: &Mic, in_use: Option<&Mic>) -> bool {
-    !matches!(mic.connection, Connection::Bluetooth | Connection::Phone) || in_use.is_some_and(|m| m.uid == mic.uid)
+/// Whether the list shows how loud this input is, and so whether it may be opened just for looking.
+/// Opening a Bluetooth headset lowers the sound of the music on it, and opening an iPhone takes that phone
+/// over. So those two only count when they were picked by name, not when the Mac happens to use them.
+pub fn shows_level(mic: &Mic, choice: &MicChoice) -> bool {
+    !matches!(mic.connection, Connection::Bluetooth | Connection::Phone) || chosen(choice, mic)
 }
 
 pub struct MicList {
@@ -100,7 +101,7 @@ impl MicList {
             let bars = self.heard.entry(uid.clone()).or_insert([0.; BARS]);
             let before = *bars;
             bars.rotate_left(1);
-            bars[BARS - 1] = level.get().clamp(0., 1.);
+            bars[BARS - 1] = step(level.get());
             moved |= before != *bars;
         }
         if moved {
@@ -131,6 +132,15 @@ impl MicList {
     }
 }
 
+/// Rounded to what can be seen, half a pixel of a bar. The hiss of an empty room then counts as silence,
+/// and silence costs no drawing at all.
+fn step(level: f32) -> f32 {
+    const STEPS: f32 = 28.;
+    let level = (level.clamp(0., 1.) * STEPS).round() / STEPS;
+    // Turned around so that "not a number" is silence too.
+    if level > 0.05 { level } else { 0. }
+}
+
 fn radio(on: bool, theme: &Theme) -> Div {
     div()
         .flex()
@@ -154,7 +164,7 @@ fn meter(bars: [f32; BARS], loud: Hsla, quiet: Hsla) -> impl IntoElement {
             for (ix, level) in bars.iter().enumerate() {
                 let height = unit * (2. + 14. * level);
                 let origin = point(bounds.left() + unit * (ix as f32 * 4.), bounds.center().y - height / 2.);
-                let color = if *level > 0.03 { loud } else { quiet };
+                let color = if *level > 0. { loud } else { quiet };
                 window.paint_quad(fill(Bounds::new(origin, size(unit * 2., height)), color).corner_radii(unit));
             }
         },
@@ -212,7 +222,7 @@ impl Render for MicList {
         let lines = mics.iter().enumerate().map(|(ix, mic)| {
             let device = MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() };
             let used = in_use.is_some_and(|m| m.uid == mic.uid);
-            let shown = shows_level(mic, in_use);
+            let shown = shows_level(mic, choice);
             let bars = self.heard.get(&mic.uid).copied().unwrap_or([0.; BARS]);
             self.line(("mic", ix), chosen(choice, mic), mic.name.clone().into(), device, cx)
                 .child(div().min_w_0().truncate().child(mic.name.clone()))
@@ -303,9 +313,19 @@ mod tests {
     fn a_headset_is_only_opened_when_it_is_chosen() {
         let mic = |uid: &str, connection| Mic { uid: uid.into(), name: uid.into(), connection, is_default: false };
         let (pods, mac) = (mic("pods", Connection::Bluetooth), mic("mac", Connection::BuiltIn));
-        assert!(!shows_level(&pods, Some(&mac)));
-        assert!(shows_level(&pods, Some(&pods)));
-        assert!(shows_level(&mac, Some(&pods)));
-        assert!(!shows_level(&mic("phone", Connection::Phone), None));
+        let picked = |mic: &Mic| MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() };
+        assert!(!shows_level(&pods, &picked(&mac)));
+        assert!(!shows_level(&pods, &MicChoice::SameAsMac));
+        assert!(shows_level(&pods, &picked(&pods)));
+        assert!(shows_level(&mac, &picked(&pods)));
+        assert!(!shows_level(&mic("phone", Connection::Phone), &MicChoice::SameAsMac));
+    }
+
+    #[test]
+    fn the_hiss_of_a_room_is_silence() {
+        assert_eq!(step(0.02), 0.);
+        assert_eq!(step(f32::NAN), 0.);
+        assert_eq!(step(0.5), 0.5);
+        assert_eq!(step(7.), 1.);
     }
 }
