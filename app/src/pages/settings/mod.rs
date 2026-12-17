@@ -6,6 +6,8 @@ pub mod menu;
 pub mod mics;
 mod permissions;
 mod recorder;
+#[cfg(all(test, feature = "shots"))]
+mod tests;
 mod words;
 
 use crate::{
@@ -80,20 +82,24 @@ impl SettingsPage {
             .child(line("Shortcut", recorder::field(show_permissions, window, cx)))
             .child(line(
                 "To talk",
-                control()
-                    .child(
-                        Segments::new("trigger", &[("Hold the key", 107.), ("Press once", 96.)], trigger as usize).on_change(
-                            |ix, _, cx| state::change(cx, |s| s.trigger = [Trigger::Hold, Trigger::Press][*ix]),
-                        ),
-                    )
-                    .child(hint_text(
+                control().child(
+                    Segments::new("trigger", &[("Hold the key", 107.), ("Press once", 96.)], trigger as usize)
+                        .on_change(|ix, _, cx| state::change(cx, |s| s.trigger = [Trigger::Hold, Trigger::Press][*ix])),
+                ),
+            ))
+            .child(
+                row(
+                    div(),
+                    hint_text(
                         match trigger {
                             Trigger::Hold => "Press it twice to keep listening",
                             Trigger::Press => "Press it again to stop",
                         },
                         cx,
-                    )),
-            ))
+                    ),
+                )
+                .pb(u(9.)),
+            )
             .child(line(
                 "Type while I speak",
                 control()
