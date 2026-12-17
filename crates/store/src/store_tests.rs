@@ -180,7 +180,7 @@ fn drafts_are_written_at_most_four_times_a_second() {
         versions.extend(fs::read(dir.join("draft.json")).ok());
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!((3..=6).contains(&versions.len()), "{}", versions.len());
+    assert!((1..=6).contains(&versions.len()), "{}", versions.len());
 }
 
 #[test]

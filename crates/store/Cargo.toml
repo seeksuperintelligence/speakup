@@ -14,3 +14,5 @@ serde_json.workspace = true
 plist = "1.10.5"
 libc = "0.2.191"
 core-foundation = "0.10.1"
+sha2 = "0.11.3"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
