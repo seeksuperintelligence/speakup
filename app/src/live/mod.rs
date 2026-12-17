@@ -402,7 +402,7 @@ impl Live {
             return;
         }
         self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
-        state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: None });
+        Deleted::put_aside(&mut state.deleted, gone, None);
     }
 }
 

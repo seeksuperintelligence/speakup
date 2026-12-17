@@ -68,6 +68,21 @@ pub struct Deleted {
     pub keep: Option<Keep>,
 }
 
+impl Deleted {
+    /// Puts entries aside for Undo. A second deletion while Undo still shows joins the first, so one
+    /// Undo brings back both, and the Keep history setting from before the first.
+    pub fn put_aside(deleted: &mut Option<Deleted>, entries: Vec<Entry>, keep: Option<Keep>) {
+        match deleted {
+            Some(pending) if pending.at.elapsed() < crate::window::footer::UNDO => {
+                pending.entries.extend(entries);
+                pending.keep = pending.keep.or(keep);
+                pending.at = Instant::now();
+            }
+            _ => *deleted = Some(Deleted { entries, at: Instant::now(), keep }),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Permission {
     /// macOS has not asked yet.
@@ -283,5 +298,26 @@ impl Level {
     }
     pub fn get(&self) -> f32 {
         f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_brings_back_every_deletion_it_still_shows_for() {
+        let entry = |id| Entry { id, ..Entry::default() };
+        let mut deleted = None;
+        Deleted::put_aside(&mut deleted, vec![entry(1), entry(2)], Some(Keep::Everything));
+        Deleted::put_aside(&mut deleted, vec![entry(3)], None);
+        Deleted::put_aside(&mut deleted, vec![entry(4)], Some(Keep::Last(10)));
+        let deleted = deleted.unwrap();
+        assert_eq!(deleted.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [1, 2, 3, 4]);
+        assert_eq!(deleted.keep, Some(Keep::Everything), "the setting from before the first lowering comes back");
+
+        let mut old = Some(Deleted { entries: vec![entry(1)], at: Instant::now() - crate::window::footer::UNDO, keep: None });
+        Deleted::put_aside(&mut old, vec![entry(2)], None);
+        assert_eq!(old.unwrap().entries.len(), 1, "what can no longer be undone is not brought back later");
     }
 }

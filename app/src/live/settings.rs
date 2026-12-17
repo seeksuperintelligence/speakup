@@ -6,7 +6,7 @@ use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger};
 use speakup_mac::login;
 use speakup_speech::{Speech, Wishes};
 use speakup_store::{self as store, Store};
-use std::{path::Path, time::Instant};
+use std::path::Path;
 
 /// Shortcut and history of the app this one replaces. It only reads there.
 pub fn import(store: &Store, settings: &mut Settings) {
@@ -63,7 +63,7 @@ impl Live {
         }
         let gone = state.history.split_off(limit as usize);
         self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
-        state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: Some(before) });
+        Deleted::put_aside(&mut state.deleted, gone, Some(before));
     }
 
     /// Deletes what is over the limit after a new dictation, the oldest first, as the setting says.
