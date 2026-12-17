@@ -37,6 +37,8 @@ pub struct State {
     /// The words of the running dictation: what is settled, and the guess after it.
     pub settled: SharedString,
     pub guess: SharedString,
+    /// The words are landing at the cursor right now, so the pill does not repeat them.
+    pub typing_live: bool,
     pub recorder: Recorder,
     backend: Option<Box<dyn Backend>>,
 }
@@ -69,6 +71,8 @@ pub enum Permission {
     #[default]
     Unasked,
     Denied,
+    /// macOS lets SpeakUp use only some apps ("Choose Apps"). It looks granted, but the shortcut stays silent.
+    Partial,
     Granted,
 }
 
@@ -151,6 +155,8 @@ pub enum Command {
     Delete(u64),
     DeleteAll,
     UndoDelete,
+    /// The newest one, from the menu bar.
+    CopyLast,
 
     RecordShortcut,
     StopRecordingShortcut,
@@ -166,7 +172,11 @@ pub enum Command {
 }
 
 pub trait Backend: 'static {
+    /// Once, when the state exists: fill it.
+    fn started(&mut self, state: &mut State, cx: &mut Context<State>);
     fn act(&mut self, command: Command, state: &mut State, cx: &mut Context<State>);
+    /// Another thread reported something.
+    fn happened(&mut self, _state: &mut State, _cx: &mut Context<State>) {}
     /// The user changed a setting. `state.settings` already has the new values.
     fn changed(&mut self, before: &Settings, state: &mut State, cx: &mut Context<State>);
 }
@@ -205,18 +215,30 @@ impl State {
             phase: Phase::Idle,
             settled: SharedString::default(),
             guess: SharedString::default(),
+            typing_live: false,
             recorder: Recorder::Off,
             backend: Some(backend),
         });
         cx.set_global(GlobalState(state.clone()));
+        state.update(cx, |state, cx| state.with_backend(cx, |backend, state, cx| backend.started(state, cx)));
         state
     }
 
     pub fn act(&mut self, command: Command, cx: &mut Context<Self>) {
-        let Some(mut backend) = self.backend.take() else { return };
-        backend.act(command, self, cx);
-        self.backend = Some(backend);
-        cx.notify();
+        self.with_backend(cx, |backend, state, cx| backend.act(command, state, cx));
+    }
+
+    pub fn happened(&mut self, cx: &mut Context<Self>) {
+        self.with_backend(cx, |backend, state, cx| backend.happened(state, cx));
+    }
+
+    /// The backend changes the state it belongs to, so it steps out of it for the moment of the call.
+    fn with_backend(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut dyn Backend, &mut Self, &mut Context<Self>)) {
+        if let Some(mut backend) = self.backend.take() {
+            f(backend.as_mut(), self, cx);
+            self.backend = Some(backend);
+            cx.notify();
+        }
     }
 
     pub fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
@@ -225,11 +247,7 @@ impl State {
         if before == self.settings {
             return;
         }
-        if let Some(mut backend) = self.backend.take() {
-            backend.changed(&before, self, cx);
-            self.backend = Some(backend);
-        }
-        cx.notify();
+        self.with_backend(cx, |backend, state, cx| backend.changed(&before, state, cx));
     }
 
     pub fn model(&self, id: &str) -> Option<&Model> {

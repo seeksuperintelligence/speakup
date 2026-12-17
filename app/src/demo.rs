@@ -15,7 +15,6 @@ pub struct Demo {
     downloads: HashMap<&'static str, Task<()>>,
     talking: Option<Task<()>>,
     levels: Option<Task<()>>,
-    seeded: bool,
 }
 
 pub fn backend() -> (Settings, Box<dyn Backend>) {
@@ -196,6 +195,10 @@ impl State {
 }
 
 impl Backend for Demo {
+    fn started(&mut self, state: &mut State, _: &mut Context<State>) {
+        state.seed();
+    }
+
     fn act(&mut self, command: Command, state: &mut State, cx: &mut Context<State>) {
         match command {
             Command::Download(id) => self.download(id, state, cx),
@@ -234,6 +237,11 @@ impl Backend for Demo {
                 if let Some(deleted) = state.deleted.take() {
                     state.history.extend(deleted.entries);
                     state.history.sort_by_key(|e| std::cmp::Reverse(e.id));
+                }
+            }
+            Command::CopyLast => {
+                if let Some(entry) = state.history.first() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(entry.text.clone()));
                 }
             }
             Command::RecordShortcut => {
@@ -275,9 +283,6 @@ impl Backend for Demo {
     }
 
     fn changed(&mut self, _: &Settings, state: &mut State, _: &mut Context<State>) {
-        if !self.seeded {
-            self.seeded = true;
-        }
         if let Keep::Last(n) = state.settings.keep {
             state.history.truncate(n as usize);
         }
