@@ -1,7 +1,7 @@
 //! One dictation, from the first sample to the final text. Runs on the engine's worker thread.
 //!
 //! Live text only ever grows: every [`Piece::append`] is typed as it comes and never taken back.
-use crate::agree::continues_at;
+use crate::agree::{continues_at, join, needs_space, split};
 use crate::redecode::{self, Redecode};
 use crate::sound::Sound;
 use crate::vad::{FRAME, Vad, activity};
@@ -153,9 +153,8 @@ impl Sent {
         let new = match text.strip_prefix(self.0.as_str()) {
             Some(new) => new.to_string(),
             None if last => {
-                let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-                let all = words(text);
-                all[continues_at(&words(&self.0), &all)..].iter().map(|w| format!(" {w}")).collect()
+                let all = split(text);
+                join(&all[continues_at(&split(&self.0), &all)..], String::new(), self.0.chars().last())
             }
             None => return String::new(),
         };
@@ -222,7 +221,10 @@ fn stream(
             if new.is_empty() && x.tentative.is_empty() {
                 return;
             }
-            let gap = if first && !take.live.is_empty() && !new.is_empty() { " " } else { "" };
+            let gap = match (take.live.chars().last(), new.chars().next()) {
+                (Some(a), Some(b)) if first && needs_space(a, b) => " ",
+                _ => "",
+            };
             let append = format!("{gap}{new}");
             take.live.push_str(&append);
             let guess = if last { "" } else { x.tentative.as_str() };

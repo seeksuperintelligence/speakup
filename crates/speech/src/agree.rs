@@ -14,22 +14,59 @@ pub struct Sure {
 }
 
 impl Sure {
-    /// The text to append; `first` when nothing was written before.
-    pub fn text(&self, first: bool) -> String {
-        let mut s = self.mark.clone();
-        for w in &self.words {
-            if !(first && s.is_empty()) {
-                s.push(' ');
-            }
-            s.push_str(w);
-        }
-        s
+    /// The text to append; `before` is the last letter that was written, if any.
+    pub fn text(&self, before: Option<char>) -> String {
+        join(&self.words, self.mark.clone(), before)
     }
+}
+
+/// Adds the words to `text`, with a space where one belongs.
+pub(crate) fn join(words: &[String], mut text: String, before: Option<char>) -> String {
+    for w in words {
+        if let (Some(a), Some(b)) = (text.chars().last().or(before), w.chars().next())
+            && needs_space(a, b)
+        {
+            text.push(' ');
+        }
+        text.push_str(w);
+    }
+    text
+}
+
+/// Letters of languages that are written without spaces: Chinese, Japanese, Thai and their
+/// neighbors, with their punctuation.
+fn runs_on(c: char) -> bool {
+    matches!(c, '\u{0e00}'..='\u{0eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
+}
+
+pub(crate) fn needs_space(a: char, b: char) -> bool {
+    !runs_on(a) && !runs_on(b)
+}
+
+/// The units that passes are compared by: words, or single letters where there are no spaces.
+/// Marks stay with what they follow.
+pub(crate) fn split(text: &str) -> Vec<String> {
+    let mut all: Vec<String> = vec![];
+    for word in text.split_whitespace() {
+        let mut open = false; // the last unit belongs to this word and may grow
+        let mut before = ' ';
+        for c in word.chars() {
+            let grows = open && (!c.is_alphanumeric() || needs_space(before, c));
+            match all.last_mut() {
+                Some(unit) if grows => unit.push(c),
+                _ => all.push(c.to_string()),
+            }
+            (open, before) = (true, c);
+        }
+    }
+    all
 }
 
 /// Splits closing punctuation off a word: "fine?" is "fine" and "?".
 fn split_mark(word: &str) -> (&str, &str) {
-    let body = word.trim_end_matches(['.', ',', '?', '!', ';', ':', '\u{2026}']);
+    let body = word.trim_end_matches(['.', ',', '?', '!', ';', ':', '\u{2026}', '。', '，', '、', '？', '！']);
     if body.is_empty() { (word, "") } else { word.split_at(body.len()) }
 }
 
@@ -68,7 +105,7 @@ impl Agreement {
     /// Takes one pass over the whole open segment. `paused` means the speaker is quiet, so every
     /// word of this pass was heard to its end and counts at once.
     pub fn update(&mut self, text: &str, paused: bool) -> Sure {
-        let words: Vec<String> = text.split_whitespace().map(String::from).collect();
+        let words = split(text);
         let at = continues_at(&self.committed, &words);
         self.history.push(words[at..].to_vec());
         let newest = self.history.last().unwrap();
@@ -101,7 +138,7 @@ impl Agreement {
 
     /// The segment is over: everything in this last pass counts. Starts a new segment.
     pub fn finish(&mut self, text: &str) -> Sure {
-        let words: Vec<String> = text.split_whitespace().map(String::from).collect();
+        let words = split(text);
         let at = continues_at(&self.committed, &words);
         let sure = Sure { mark: self.mark(&words, at), words: words[at..].to_vec() };
         self.committed.clear();
@@ -165,10 +202,10 @@ mod tests {
     fn write(a: &mut Agreement, passes: &[(&str, bool)], last: &str) -> String {
         let mut out = String::new();
         for (p, quiet) in passes {
-            let t = a.update(p, *quiet).text(out.is_empty());
+            let t = a.update(p, *quiet).text(out.chars().last());
             out.push_str(&t);
         }
-        let t = a.finish(last).text(out.is_empty());
+        let t = a.finish(last).text(out.chars().last());
         out.push_str(&t);
         out
     }
@@ -177,10 +214,10 @@ mod tests {
     fn commits_what_two_passes_agree_on_but_holds_the_newest_word() {
         let mut a = Agreement::new(2, 1);
         assert_eq!(a.update("Hello what are", false), Sure::default());
-        assert_eq!(a.update("Hello, what are you", false).text(true), "Hello, what are");
+        assert_eq!(a.update("Hello, what are you", false).text(None), "Hello, what are");
         assert_eq!(a.tentative(), ["you"]);
-        assert_eq!(a.update("Hello, what are you doing?", false).text(false), " you");
-        assert_eq!(a.finish("Hello, what are you doing? Are you fine?").text(false), " doing? Are you fine?");
+        assert_eq!(a.update("Hello, what are you doing?", false).text(Some('.')), " you");
+        assert_eq!(a.finish("Hello, what are you doing? Are you fine?").text(Some('.')), " doing? Are you fine?");
         assert!(a.committed().is_empty());
     }
 
@@ -189,10 +226,10 @@ mod tests {
         let mut a = Agreement::new(2, 1);
         a.update("I think so.", false);
         // in the pause the word is out, but not the full stop: the sentence may go on
-        assert_eq!(a.update("I think so.", true).text(true), "I think so");
+        assert_eq!(a.update("I think so.", true).text(None), "I think so");
         a.update("I think so, but", false);
-        assert_eq!(a.update("I think so, but maybe", false).text(false), ", but");
-        assert_eq!(a.finish("I think so, but maybe not.").text(false), " maybe not.");
+        assert_eq!(a.update("I think so, but maybe", false).text(Some('.')), ", but");
+        assert_eq!(a.finish("I think so, but maybe not.").text(Some('.')), " maybe not.");
 
         let mut b = Agreement::new(2, 1);
         assert_eq!(write(&mut b, &[("Yes.", true), ("Yes.", true)], "Yes."), "Yes.");
@@ -218,6 +255,15 @@ mod tests {
         a.update("so so good", false);
         assert_eq!(a.update("so so good", false).words, ["so", "so", "good"]);
         assert_eq!(a.finish("so good to see you").words, ["to", "see", "you"]);
+    }
+
+    #[test]
+    fn languages_without_spaces_go_on_after_a_pause() {
+        assert_eq!(split("我用 iPhone手机。好"), ["我", "用", "iPhone", "手", "机。", "好"]);
+        assert_eq!(split("안녕 하세요, don't"), ["안녕", "하세요,", "don't"]);
+        let mut a = Agreement::new(2, 1);
+        assert_eq!(write(&mut a, &[("你好世界。", true), ("你好世界，再见", false)], "你好世界，再见。"), "你好世界，再见。");
+        assert_eq!(write(&mut a, &[("use Rust", true)], "use Rust, please"), "use Rust, please");
     }
 
     #[test]

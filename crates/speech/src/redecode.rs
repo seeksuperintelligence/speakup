@@ -1,6 +1,6 @@
 //! Live text from a model that cannot stream: decode the open segment again every few hundred
 //! milliseconds, hand out words that two passes agree on, close the segment at a pause.
-use crate::agree::{Agreement, Sure};
+use crate::agree::{Agreement, Sure, join};
 use crate::sound::Sound;
 use crate::vad::{FRAME, Vad, activity, quietest};
 use std::time::{Duration, Instant};
@@ -74,7 +74,8 @@ pub struct Redecode<'a> {
     last_pass: usize,
     last_cost: Duration,
     agree: Agreement,
-    wrote: bool,
+    /// The last letter handed out.
+    wrote: Option<char>,
     pub passes: usize,
 }
 
@@ -84,7 +85,7 @@ impl<'a> Redecode<'a> {
     pub fn new(session: &'a mut t::Session, vad: &'a mut Vad, sound: &'a mut Sound, run: t::RunOptions, set: Settings) -> Self {
         vad.reset();
         let agree = Agreement::new(set.agree, set.hold);
-        Redecode { session, run, vad, set, sound, start: 0, last_pass: 0, last_cost: Duration::ZERO, agree, wrote: false, passes: 0 }
+        Redecode { session, run, vad, set, sound, start: 0, last_pass: 0, last_cost: Duration::ZERO, agree, wrote: None, passes: 0 }
     }
 
     pub fn heard_ms(&self) -> u64 {
@@ -138,7 +139,7 @@ impl<'a> Redecode<'a> {
         }
         let text = self.decode(begin, self.sound.len(), false)?;
         let sure = self.agree.update(&text, paused);
-        Ok(Step { committed: self.join(&sure), tentative: self.agree.tentative().join(" "), decoded: true, closed_segment: false })
+        Ok(Step { committed: self.append(&sure), tentative: join(self.agree.tentative(), String::new(), self.wrote), decoded: true, closed_segment: false })
     }
 
     /// The key is released: what is left in the open segment becomes final.
@@ -157,7 +158,7 @@ impl<'a> Redecode<'a> {
         let sure = self.agree.finish(&text);
         self.start = next;
         self.last_pass = next;
-        Ok(Step { committed: self.join(&sure), tentative: String::new(), decoded: true, closed_segment: true })
+        Ok(Step { committed: self.append(&sure), tentative: String::new(), decoded: true, closed_segment: true })
     }
 
     fn decode(&mut self, begin: usize, end: usize, last: bool) -> t::Result<String> {
@@ -184,9 +185,9 @@ impl<'a> Redecode<'a> {
         }
     }
 
-    fn join(&mut self, sure: &Sure) -> String {
-        let text = sure.text(!self.wrote);
-        self.wrote |= !text.is_empty();
+    fn append(&mut self, sure: &Sure) -> String {
+        let text = sure.text(self.wrote);
+        self.wrote = text.chars().last().or(self.wrote);
         text
     }
 }
