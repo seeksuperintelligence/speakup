@@ -2,6 +2,8 @@
 //! main panel, a rounded box inset from the window's edges, which holds the page.
 
 pub(crate) mod side;
+#[cfg(test)]
+mod a11y_tests;
 
 use crate::{
     app,
