@@ -10,7 +10,8 @@ const USER_PAUSE: Duration = Duration::from_secs(1);
 /// The engine hands over words about this often.
 const FIRST_GAP: Duration = Duration::from_millis(160);
 /// A piece is typed out within this, however long the engine took for the next one, so nothing piles up.
-const LONGEST: Duration = Duration::from_millis(180);
+/// It is also how much later than without the light the last word may stand there.
+const LONGEST: Duration = Duration::from_millis(120);
 /// After the key is up, the rest goes out within this. The letters are spread to the very end of it, and
 /// the promise is 120 ms, so this leaves room for a slow app.
 const LAST: Duration = Duration::from_millis(80);
@@ -467,11 +468,11 @@ mod tests {
     #[test]
     fn after_the_key_is_up_words_come_quickly() {
         let sets = [(0, "One two"), (150, "One two three"), (300, "One two three four"), (450, "One two three four five six seven")];
-        // The engine handed over a piece every 150 ms, so a piece is spread over that long.
+        // The engine handed over a piece every 150 ms, so a piece is spread over up to `LONGEST`.
         let (mut flow, mut desk) = (glowing(), Pretend::default());
         drive(&mut flow, &mut desk, &sets, None, 2000);
         let last_letter = |desk: &Pretend| desk.log.iter().filter(|(_, e)| e.len() == 1 && !"<>x".contains(e.as_str())).last().unwrap().0;
-        assert!(last_letter(&desk) > Duration::from_millis(450 + 120), "{:?}", last_letter(&desk));
+        assert!(last_letter(&desk) > Duration::from_millis(450) + LAST, "{:?}", last_letter(&desk));
         // With the key up at 400 ms, the last piece goes out within `LAST`.
         let (mut flow, mut desk) = (glowing(), Pretend::default());
         drive(&mut flow, &mut desk, &[sets[0], sets[1], sets[2], (400, ""), sets[3]], None, 2000);
@@ -505,7 +506,7 @@ mod tests {
         let sets: Vec<(u64, &str)> = sets.iter().map(|(at, t)| (*at, t.as_str())).collect();
         drive(&mut flow, &mut desk, &sets, None, 40 * 160 + 1000);
         assert_eq!(desk.field, text);
-        // Each text stands there completely within 180 ms of being handed over.
+        // Each text stands there completely within `LONGEST` of being handed over.
         let mut typed = String::new();
         let mut log = desk.log.iter().filter(|(_, e)| !["<", ">", "x"].contains(&e.as_str()));
         for (at, want) in &sets {
