@@ -1,0 +1,340 @@
+//! One recording: from the real time thread through a ring to 16 kHz pieces on a private thread.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::Thread;
+use std::time::{Duration, Instant};
+
+use anyhow::anyhow;
+use objc2_core_audio::{AudioConvertHostTimeToNanos, AudioGetCurrentHostTime, AudioObjectID, kAudioDevicePropertyNominalSampleRate};
+use rtrb::{Consumer, Producer, RingBuffer};
+use speakup_core::Connection;
+
+use crate::convert::Converter;
+use crate::device::{channels, connection, find, is_alive, name};
+use crate::listen::Listener;
+use crate::property::GLOBAL;
+use crate::stream::{Buffers, Stream, rate};
+
+/// The ring holds this much, in case the private thread has to wait for something.
+const RING_SECONDS: usize = 8;
+const MAX_CHANNELS: usize = 32;
+const BLOCKS: usize = 4096;
+/// How often the private thread looks for new sound.
+const LOOK: Duration = Duration::from_millis(8);
+/// How often it asks whether the device is still there.
+const CHECK: Duration = Duration::from_millis(250);
+/// No sound for this long means the input is lost.
+const SILENT_FOR: Duration = Duration::from_secs(2);
+/// After `stop`, the sound made until then is still on its way. Nobody waits longer than this for it.
+const TAIL: Duration = Duration::from_millis(150);
+/// Longer than any device needs to close. Better to leave a thread behind than to freeze the caller.
+const CLOSING: Duration = Duration::from_secs(4);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// The first real sound arrived.
+    Started,
+    /// The input went away or stopped giving sound. Everything it gave was handed over before. The text can be shown.
+    Lost(String),
+}
+
+/// 16 kHz mono in pieces of about 20 ms, on a private thread, never on the real time audio thread.
+///
+/// `start` returns before the microphone is on. `Event::Started` comes with the first sound, and no sound is handed
+/// over before it. After `Event::Lost` nothing more comes. Dropping it is the same as `stop`.
+pub struct Recording {
+    stopping: Arc<AtomicBool>,
+    thread: Thread,
+    done: Receiver<()>,
+}
+
+impl Recording {
+    /// Fails at once if there is no such input. An input that will not turn on is reported as `Event::Lost`.
+    pub fn start(uid: &str, on_audio: impl FnMut(&[f32]) + Send + 'static, on_event: impl Fn(Event) + Send + Sync + 'static) -> anyhow::Result<Recording> {
+        let device = find(uid).ok_or_else(|| anyhow!("This microphone is not connected. Connect it or choose another one."))?;
+        let rate = rate(device).ok_or_else(|| anyhow!("This microphone does not answer. Connect it again or choose another one."))?;
+        let (feed, ring) = ring(rate, channels(device) as usize);
+        let stream = Stream::open(device, feed.into_call())?;
+        let worker = Worker {
+            device,
+            name: name(device).unwrap_or_else(|| "The microphone".into()),
+            connection: connection(device),
+            ring,
+            converter: Converter::new(rate, on_audio),
+            on_event,
+        };
+        let stopping = Arc::new(AtomicBool::new(false));
+        let (finished, done) = channel::<()>();
+        let stop = stopping.clone();
+        let thread = std::thread::Builder::new().name("microphone".into()).spawn(move || {
+            let _finished = finished;
+            important();
+            worker.run(stream, &stop);
+        })?;
+        Ok(Recording { stopping, thread: thread.thread().clone(), done })
+    }
+
+    /// Stops, and returns only after the last samples were handed over. Everything said before the call is in them.
+    pub fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        self.thread.unpark();
+        // Called from inside `on_audio` or `on_event`, waiting for that same thread would never end.
+        if std::thread::current().id() != self.thread.id() && self.done.recv_timeout(CLOSING) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            log::warn!("the microphone takes too long to close, going on without it");
+        }
+    }
+}
+
+/// One call of the real time thread. Its samples are in the other ring, interleaved.
+#[derive(Clone, Copy)]
+pub struct Block {
+    pub frames: usize,
+    pub channels: usize,
+    pub host_time: u64,
+    pub sample_time: f64,
+}
+
+/// The real time end of the ring.
+struct Feed {
+    samples: Producer<f32>,
+    blocks: Producer<Block>,
+    dropped: Arc<AtomicU64>,
+}
+
+/// The other end, on the private thread.
+struct Ring {
+    samples: Consumer<f32>,
+    blocks: Consumer<Block>,
+    dropped: Arc<AtomicU64>,
+    scratch: Vec<f32>,
+}
+
+fn ring(rate: f64, channels: usize) -> (Feed, Ring) {
+    let (samples, samples_out) = RingBuffer::new(rate as usize * channels.clamp(1, MAX_CHANNELS) * RING_SECONDS);
+    let (blocks, blocks_out) = RingBuffer::new(BLOCKS);
+    let dropped = Arc::new(AtomicU64::new(0));
+    (Feed { samples, blocks, dropped: dropped.clone() }, Ring { samples: samples_out, blocks: blocks_out, dropped, scratch: Vec::new() })
+}
+
+impl Feed {
+    fn into_call(mut self) -> impl FnMut(&Buffers) + Send + 'static {
+        move |buffers| {
+            let (frames, channels) = (buffers.frames(), buffers.channels());
+            if channels <= MAX_CHANNELS {
+                self.push(Block { frames, channels, host_time: buffers.host_time, sample_time: buffers.sample_time }, buffers.interleaved());
+            } else {
+                let first = buffers.interleaved().enumerate().filter(|(i, _)| i % channels < MAX_CHANNELS).map(|(_, sample)| sample);
+                self.push(Block { frames, channels: MAX_CHANNELS, host_time: buffers.host_time, sample_time: buffers.sample_time }, first);
+            }
+        }
+    }
+
+    /// No locks and no memory in here. A full ring loses this block, never the order of the others.
+    fn push(&mut self, block: Block, samples: impl Iterator<Item = f32>) {
+        let count = block.frames * block.channels;
+        if count == 0 {
+            return;
+        }
+        if self.blocks.is_full() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let Ok(chunk) = self.samples.write_chunk_uninit(count) else {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        chunk.fill_from_iter(samples);
+        // The samples are in the ring before the block that announces them.
+        let _ = self.blocks.push(block);
+    }
+}
+
+impl Ring {
+    fn next(&mut self) -> Option<(Block, &[f32])> {
+        let block = self.blocks.pop().ok()?;
+        self.scratch.resize(block.frames * block.channels, 0.0);
+        self.samples.pop_entire_slice(&mut self.scratch).ok()?;
+        Some((block, &self.scratch))
+    }
+}
+
+struct Worker<A, E> {
+    device: AudioObjectID,
+    name: String,
+    connection: Connection,
+    ring: Ring,
+    converter: Converter<A>,
+    on_event: E,
+}
+
+impl<A: FnMut(&[f32]), E: Fn(Event)> Worker<A, E> {
+    fn run(mut self, stream: Stream, stopping: &AtomicBool) {
+        let lost = self.listen(stream, stopping);
+        // The microphone is off now. What is still in the ring belongs to the recording.
+        while let Some((block, samples)) = self.ring.next() {
+            self.converter.push(&block, samples);
+        }
+        self.converter.finish();
+        let dropped = self.ring.dropped.load(Ordering::Relaxed);
+        if dropped > 0 {
+            log::warn!("{}: {dropped} pieces of sound were lost, the Mac was too busy", self.name);
+        }
+        if let Some(text) = lost {
+            log::warn!("{text}");
+            (self.on_event)(Event::Lost(text));
+        }
+    }
+
+    /// Until `stop`, or until the input is lost: then with the reason. Turns the microphone off at the end.
+    fn listen(&mut self, stream: Stream, stopping: &AtomicBool) -> Option<String> {
+        // Bluetooth headsets change their sample rate while they open.
+        let changed = Arc::new(AtomicBool::new(false));
+        let (flag, worker) = (changed.clone(), std::thread::current());
+        let _listener = Listener::new(self.device, kAudioDevicePropertyNominalSampleRate, GLOBAL, move || {
+            flag.store(true, Ordering::Release);
+            worker.unpark();
+        });
+        if let Err(error) = stream.start() {
+            return Some(if is_alive(self.device) { format!("{}: {error}", self.name) } else { self.gone() });
+        }
+        let slow = matches!(self.connection, Connection::Bluetooth | Connection::Phone);
+        // Digital silence is what a headset sends while it connects. Some inputs never send anything else.
+        let patience = Duration::from_secs(if slow { 3 } else { 1 });
+        let mut limit = Duration::from_secs(if slow { 8 } else { 4 });
+        let opened = Instant::now();
+        let (mut heard, mut checked) = (opened, opened);
+        let mut started = false;
+        loop {
+            if changed.swap(false, Ordering::AcqRel) {
+                self.follow_rate();
+            }
+            while let Some((block, samples)) = self.ring.next() {
+                (heard, limit) = (Instant::now(), SILENT_FOR);
+                if !started && (samples.iter().any(|s| *s != 0.0) || opened.elapsed() > patience) {
+                    started = true;
+                    (self.on_event)(Event::Started);
+                }
+                if started {
+                    self.converter.push(&block, samples);
+                }
+            }
+            if stopping.load(Ordering::Acquire) {
+                if started {
+                    self.tail();
+                }
+                return None;
+            }
+            if checked.elapsed() > CHECK {
+                checked = Instant::now();
+                if !is_alive(self.device) {
+                    return Some(self.gone());
+                }
+                self.follow_rate();
+            }
+            if heard.elapsed() > limit {
+                return Some(format!("{} stopped giving sound. Connect it again or choose another microphone.", self.name));
+            }
+            std::thread::park_timeout(LOOK);
+        }
+    }
+
+    fn gone(&self) -> String {
+        format!("{} was disconnected. Connect it again or choose another microphone.", self.name)
+    }
+
+    fn follow_rate(&mut self) {
+        if let Some(rate) = rate(self.device) {
+            self.converter.set_rate(rate);
+        }
+    }
+
+    /// The last word is still on its way through the device when somebody lets go of the key.
+    fn tail(&mut self) {
+        let asked = nanos(unsafe { AudioGetCurrentHostTime() });
+        let until = Instant::now() + TAIL;
+        while Instant::now() < until {
+            while let Some((block, samples)) = self.ring.next() {
+                self.converter.push(&block, samples);
+                if block.host_time != 0 && nanos(block.host_time) + self.converter.nanos(block.frames) >= asked {
+                    return;
+                }
+            }
+            std::thread::park_timeout(Duration::from_millis(2));
+        }
+    }
+}
+
+pub fn nanos(host_time: u64) -> u64 {
+    unsafe { AudioConvertHostTimeToNanos(host_time) }
+}
+
+/// Asks macOS to run this thread promptly even when the Mac is busy with something else.
+fn important() {
+    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(frames: usize, channels: usize) -> Block {
+        Block { frames, channels, host_time: 0, sample_time: 0.0 }
+    }
+
+    #[test]
+    fn the_ring_keeps_every_sample_in_order_under_load() {
+        let (mut feed, mut ring) = ring(48_000.0, 2);
+        let writer = std::thread::spawn(move || {
+            let mut next = 0u32;
+            for round in 0..20_000usize {
+                // Device buffers of any size, far faster than real time.
+                let frames = 1 + round * 37 % 700;
+                while feed.samples.slots() < frames * 2 || feed.blocks.is_full() {
+                    std::thread::yield_now();
+                }
+                feed.push(block(frames, 2), (0..frames * 2).map(|i| ((next + i as u32) % 1_000_003) as f32));
+                next += frames as u32 * 2;
+            }
+            (next, feed.dropped.load(Ordering::Relaxed))
+        });
+        let mut got = 0u32;
+        while !(writer.is_finished() && ring.blocks.is_empty()) {
+            while let Some((block, samples)) = ring.next() {
+                assert_eq!(samples.len(), block.frames * block.channels);
+                for sample in samples {
+                    assert_eq!(*sample, (got % 1_000_003) as f32);
+                    got += 1;
+                }
+            }
+        }
+        assert_eq!(writer.join().unwrap(), (got, 0));
+    }
+
+    #[test]
+    fn a_full_ring_loses_whole_blocks_and_says_so() {
+        let (mut feed, mut ring) = ring(1_000.0, 1);
+        for round in 0..20 {
+            feed.push(block(500, 1), std::iter::repeat_n(round as f32, 500));
+        }
+        assert_eq!(ring.dropped.load(Ordering::Relaxed), 4);
+        for round in 0..16 {
+            let (_, samples) = ring.next().unwrap();
+            assert!(samples.len() == 500 && samples.iter().all(|s| *s == round as f32));
+        }
+        assert!(ring.next().is_none());
+    }
+
+    #[test]
+    fn an_unknown_input_fails_at_once_and_says_what_to_do() {
+        let error = Recording::start("no such microphone", |_| {}, |_| {}).err().unwrap().to_string();
+        assert!(error.contains("choose another one"), "{error}");
+    }
+}

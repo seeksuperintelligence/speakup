@@ -1,0 +1,16 @@
+[package]
+name = "speakup-audio"
+description = "Microphones: which ones there are, their sound at 16 kHz, and their levels."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+speakup-core = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+libc = "0.2"
+rtrb = "0.3"
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware", "HostTime", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFDictionary", "CFArray", "CFNumber"] }
