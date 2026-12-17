@@ -28,7 +28,7 @@ icons! {
     Mic = "mic", MicOff = "mic-off", Type = "type",
     ArrowOut = "arrow-out", Check = "check", Close = "close", Copy = "copy", Ear = "ear",
     Pause = "pause", Resume = "resume", Search = "search", Trash = "trash", UpDown = "up-down",
-    ChevronDown = "chevron-down", ChevronRight = "chevron-right", ArrowDown = "arrow-down", Retry = "retry",
+    ChevronDown = "chevron-down", ChevronRight = "chevron-right", ArrowDown = "arrow-down", Retry = "retry", Download = "download",
 }
 
 pub struct Assets;
