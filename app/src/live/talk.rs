@@ -299,6 +299,8 @@ impl Live {
 
     pub(super) fn place(&mut self, id: u64, place: Place, typist: Typist, state: &mut State) {
         let Some(take) = self.take(id) else { return };
+        // A rehearsal also runs while the screen is locked, where the password field has the keyboard.
+        let place = if cfg!(feature = "rehearsal") && std::env::var_os("SPEAKUP_KEYS").is_some() { Place::NotAllowed } else { place };
         let place = match place {
             Place::Field { app, joins_word, mid_sentence } => {
                 take.entry.app = app;
@@ -443,7 +445,7 @@ impl Live {
                 self.done(Outcome::Typed { words, app: None }, state);
             }
             Where::Clipboard => {
-                apps::copy(&all);
+                hand_over(&all);
                 self.remember(id, None, state);
                 self.done(Outcome::Copied { words }, state);
             }
@@ -460,7 +462,7 @@ impl Live {
         } else {
             // The window changed before the end. The rest waits on the clipboard, nothing is lost.
             let missing = report.missing.trim_start();
-            apps::copy(missing);
+            hand_over(missing);
             self.done(Outcome::Copied { words: missing.split_whitespace().count() }, state);
         }
     }
@@ -561,6 +563,7 @@ impl Live {
     }
 
     fn done(&mut self, outcome: Outcome, state: &mut State) {
+        log::info!("done: {outcome:?}");
         self.rest(state);
         // A newer dictation has the pill.
         if self.takes.is_empty() {
@@ -575,6 +578,7 @@ impl Live {
     }
 
     fn problem(&mut self, problem: Problem, state: &mut State) {
+        log::warn!("cannot dictate: {problem:?}");
         self.rest(state);
         if self.takes.is_empty() {
             self.gesture.reset();
@@ -626,6 +630,15 @@ impl Take {
     fn note_down(&mut self) {
         self.entry.text = self.so_far().trim().to_string();
         self.entry.heard = self.heard().to_string();
+    }
+}
+
+/// Words without a text field wait on the clipboard. A rehearsal leaves the clipboard alone.
+fn hand_over(text: &str) {
+    if cfg!(feature = "rehearsal") {
+        log::info!("rehearsal, would copy: {text}");
+    } else {
+        apps::copy(text);
     }
 }
 
