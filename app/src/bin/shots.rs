@@ -379,6 +379,6 @@ fn many(studio: &mut Studio) {
     studio.shot(any, "history-many-end");
     studio.keys(any, &["cmd-f"]);
     time(studio, "search", "e");
-    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "4", "9", "9", "6"]);
+    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "4", "9", "9", "4"]);
     studio.shot(any, "history-many-search");
 }

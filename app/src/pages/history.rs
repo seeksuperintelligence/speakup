@@ -23,7 +23,7 @@ use gpui::{
     prelude::*, px,
 };
 use speakup_core::{Keep, Trigger};
-use std::{collections::HashSet, time::Duration};
+use std::{collections::{HashMap, HashSet}, time::Duration};
 use when::Local;
 
 /// One line of the list.
@@ -100,6 +100,8 @@ impl Focusable for HistoryPage {
 
 /// The height of an entry with one line of words, which most have. The list corrects it when a row is drawn.
 const USUAL_HEIGHT: f32 = 66.;
+/// The last rows on screen fade into the footer.
+const FADE: f32 = 36.;
 
 impl HistoryPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -107,9 +109,10 @@ impl HistoryPage {
         let _subs = [
             cx.observe(&state::state(cx), |this, _, cx| this.follow(cx)),
             cx.subscribe(&search, |this, _, _: &Changed, cx| this.search(cx)),
-            // The clock setting and the day can change while the app is in the background.
+            // The clock setting, the time zone and the day can change while the app is in the background.
             cx.observe_window_activation(window, |this, _, cx| {
                 this.twelve_hours = when::twelve_hour_clock();
+                this.days = this.known.iter().map(|known| Local::new(known.at)).collect();
                 this.today = Local::default();
                 this.follow(cx);
                 cx.notify();
@@ -159,11 +162,20 @@ impl HistoryPage {
         let today = Local::now();
         let (keep, deleted) = (state.settings.keep, state.deleted.as_ref().map(|deleted| deleted.at));
         if !same {
-            let before: HashSet<u64> = self.known.iter().map(|known| known.id).collect();
+            // Asking the system for 5000 local times is slow enough to notice, so known ones are kept.
+            let before: HashMap<u64, (i64, Local)> =
+                self.known.iter().zip(&self.days).map(|(known, local)| (known.id, (known.at, *local))).collect();
             self.known = state.history.iter().map(Known::of).collect();
-            self.days = self.known.iter().map(|known| Local::new(known.at)).collect();
+            self.days = self
+                .known
+                .iter()
+                .map(|known| match before.get(&known.id) {
+                    Some((at, local)) if *at == known.at => *local,
+                    _ => Local::new(known.at),
+                })
+                .collect();
             self.folded = if self.query.is_empty() { Vec::new() } else { fold_all(state) };
-            let new: Vec<u64> = self.known.iter().map(|known| known.id).filter(|id| !before.contains(id)).collect();
+            let new: Vec<u64> = self.known.iter().map(|known| known.id).filter(|id| !before.contains_key(id)).collect();
             // Many at once is the history being read from the disk, not something that was just said.
             self.fresh = if new.len() < 30 { new.into_iter().collect() } else { HashSet::new() };
         }
@@ -280,13 +292,31 @@ impl HistoryPage {
         let Some(Row::Entry(_, id)) = self.rows.get(ix) else { return };
         self.selected = Some(*id);
         self.pointing = false;
-        // The heading belongs to the first one of a day.
-        let heading = ix > 0 && matches!(self.rows[ix - 1], Row::Day(_));
-        if heading && self.list.item_is_above_viewport(ix - 1).unwrap_or(true) {
-            self.list.scroll_to_reveal_item(ix - 1);
-        }
-        self.list.scroll_to_reveal_item(ix);
+        self.reveal(ix, cx);
         cx.notify();
+    }
+
+    /// Scrolls just as far as needed to see this row. The list's own function for this trusts the heights
+    /// of rows that were never drawn, and then ends up hundreds of rows away.
+    fn reveal(&self, ix: usize, cx: &App) {
+        // The heading belongs to the first one of a day.
+        let first = if ix > 0 && matches!(self.rows[ix - 1], Row::Day(_)) { ix - 1 } else { ix };
+        let view = self.list.viewport_bounds();
+        // The last rows on screen fade out.
+        let below = px(FADE * state::state(cx).read(cx).settings.zoom);
+        match (self.list.bounds_for_item(first), self.list.bounds_for_item(ix)) {
+            (Some(head), Some(row)) if view.size.height > px(0.) => {
+                let (up, down) = (head.top() - view.top(), row.bottom() + below - view.bottom());
+                if up < px(0.) || head.top() - down < view.top() {
+                    if up < px(0.) || down > px(0.) {
+                        self.list.scroll_to(ListOffset { item_ix: first, offset_in_item: px(0.) });
+                    }
+                } else if down > px(0.) {
+                    self.list.scroll_by(down);
+                }
+            }
+            _ => self.list.scroll_to(ListOffset { item_ix: first.saturating_sub(1), offset_in_item: px(0.) }),
+        }
     }
 
     /// Moves the selection by this many entries.
@@ -490,7 +520,9 @@ impl HistoryPage {
             }
             Some(Row::Cut(count)) => {
                 let text = if count == 1 { "1 older one will go".into() } else { format!("{count} older ones will go") };
-                row(text, div().w_full().h(px(1.)).bg(theme.text_2)).items_center().h(u(38.)).text_color(theme.text_2).into_any_element()
+                let line = row(text, div().h(px(1.)).bg(theme.text_2)).items_center().h(u(38.)).text_color(theme.text_2);
+                // A flex box at the top of a list row is only as wide as what is in it, a plain one fills the row.
+                div().child(line).into_any_element()
             }
             Some(Row::Entry(at, id)) => self.entry(at, id, window, cx),
             None => div().into_any_element(),
@@ -551,9 +583,9 @@ impl Render for HistoryPage {
                         el.child(
                             list(self.list.clone(), cx.processor(|this, ix, window, cx| this.line(ix, window, cx)))
                                 .size_full()
-                                .pb(u(36.)),
+                                .pb(u(FADE)),
                         )
-                        .child(div().absolute().left_0().right_0().bottom_0().h(u(36.)).bg(fade))
+                        .child(div().absolute().left_0().right_0().bottom_0().h(u(FADE)).bg(fade))
                         .child(Scrollbar::new("history-scrollbar", &self.list))
                     }),
             )
