@@ -111,8 +111,11 @@ impl Live {
         let before = state.settings.clone();
         state.settings.model = Some(id.into());
         if before.model == state.settings.model {
-            // The same model again only makes sense after it failed: load it once more.
-            self.load(state);
+            // The same model again only makes sense after it failed: load it once more. The one already
+            // loaded or loading stays as it is, or the engine would say a second time that it is ready.
+            if matches!(state.engine, EngineState::Failed(_) | EngineState::Empty) {
+                self.load(state);
+            }
         } else {
             self.apply(&before, state);
         }
