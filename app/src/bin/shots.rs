@@ -4,8 +4,8 @@
 //!   cargo run --target-dir target/shots --features shots --bin shots -- <folder> [name filter] [scale]
 
 use gpui::{
-    AnyWindowHandle, AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, PlatformInput, Point, Size, WindowHandle, px, size,
+    AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, PlatformInput, Point, Render, Size, Window, WindowHandle, div, prelude::*, px, rgb, size,
 };
 use speakup::{
     app,
@@ -131,10 +131,22 @@ impl Studio {
         println!("{} {}x{}", path.display(), image.width(), image.height());
     }
 
+    /// Every pill is drawn twice: over a white page and over a dark window.
     fn pill(&mut self, phase: Phase, settled: &str, guess: &str, name: &str) {
+        self.pill_on(0xffffff, phase.clone(), settled, guess, &format!("{name}-on-white"));
+        self.pill_on(0x1f1f1f, phase, settled, guess, &format!("{name}-on-dark"));
+    }
+
+    fn pill_on(&mut self, page: u32, phase: Phase, settled: &str, guess: &str, name: &str) {
+        if !name.contains(&self.filter) {
+            return;
+        }
         let window = self
             .cx
-            .open_window(size(px(pill::WINDOW.0), px(pill::WINDOW.1)), |_, cx| cx.new(PillView::new))
+            .open_window(size(px(pill::WINDOW.0), px(pill::WINDOW.1)), |_, cx| {
+                let pill = cx.new(PillView::new);
+                cx.new(|_| OnPage { pill, page })
+            })
             .expect("could not open a headless window");
         self.cx.simulate_window_scale_factor_change(window.into(), self.scale);
         let (settled, guess) = (settled.to_string(), guess.to_string());
@@ -150,6 +162,18 @@ impl Studio {
             self.cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)).ok();
         }
         self.shot(window.into(), name);
+    }
+}
+
+/// The pill's own window is clear, so something has to be behind it.
+struct OnPage {
+    pill: Entity<PillView>,
+    page: u32,
+}
+
+impl Render for OnPage {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().bg(rgb(self.page)).child(self.pill.clone())
     }
 }
 
@@ -174,14 +198,36 @@ fn main() {
     }
 
     settings(&mut studio);
+    pills(&mut studio);
+}
 
+/// The pill in every phase.
+fn pills(studio: &mut Studio) {
     let since = Instant::now();
+    let long = "So the first thing I want to say is that the new release is ready, and everybody on the team can try it ";
     studio.pill(Phase::Opening, "", "", "pill-opening");
     studio.pill(Phase::Listening { since }, "", "", "pill-listening");
     studio.pill(Phase::Listening { since }, "Hello, what are you doing? Are you ", "fine", "pill-words");
+    studio.pill(Phase::Listening { since }, long, "today", "pill-words-long");
     studio.pill(Phase::Finishing, "Hello, what are you doing? Are you fine?", "", "pill-finishing");
-    studio.pill(Phase::Done(Outcome::Typed { words: 8, app: Some("Messages".into()) }), "", "", "pill-done");
-    studio.pill(Phase::Problem(Problem::NoMicrophone), "", "", "pill-no-microphone");
+    for (outcome, name) in [
+        (Outcome::Typed { words: 8, app: Some("Messages".into()) }, "pill-done"),
+        (Outcome::Copied { words: 8 }, "pill-copied"),
+        (Outcome::Nothing, "pill-nothing"),
+        (Outcome::Cancelled, "pill-cancelled"),
+    ] {
+        studio.pill(Phase::Done(outcome), "", "", name);
+    }
+    for (problem, name) in [
+        (Problem::NoModel, "pill-no-model"),
+        (Problem::NoMicrophone, "pill-no-microphone"),
+        (Problem::MicrophoneNotAllowed, "pill-microphone-denied"),
+        (Problem::AccessibilityNotAllowed, "pill-typing-denied"),
+        (Problem::Password, "pill-password"),
+        (Problem::Other("The speech model could not be loaded. Choose another one under Models, or download it again.".into()), "pill-other"),
+    ] {
+        studio.pill(Phase::Problem(problem), "", "", name);
+    }
 }
 
 /// The Settings page in every state.

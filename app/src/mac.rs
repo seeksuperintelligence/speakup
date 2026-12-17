@@ -4,7 +4,7 @@
 use gpui::{App, Bounds, DisplayId, Pixels, Window, point, px, size};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSEvent, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -41,6 +41,10 @@ pub fn make_overlay(window: &NSWindow) {
     window.setHidesOnDeactivate(false);
     window.setAnimationBehavior(NSWindowAnimationBehavior::None);
     window.setExcludedFromWindowsMenu(true);
+    // A click on a button in it must not take the keyboard from the app you write in.
+    if let Some(panel) = window.downcast_ref::<NSPanel>() {
+        panel.setBecomesKeyOnlyIfNeeded(true);
+    }
 }
 
 /// Shows a window without activating our app or making the window key.
@@ -50,6 +54,25 @@ pub fn show_without_focus(window: &NSWindow) {
 
 pub fn hide(window: &NSWindow) {
     window.orderOut(None);
+}
+
+/// Whether clicks go to whatever is below the window.
+pub fn let_clicks_through(window: &NSWindow, through: bool) {
+    if window.ignoresMouseEvents() != through {
+        window.setIgnoresMouseEvents(through);
+    }
+}
+
+/// Whether the pointer is in the area of this size in the middle of the window.
+pub fn pointer_in_middle(window: &NSWindow, width: f64, height: f64) -> bool {
+    let (frame, pointer) = (window.frame(), NSEvent::mouseLocation());
+    let middle = NSPoint::new(frame.origin.x + frame.size.width / 2., frame.origin.y + frame.size.height / 2.);
+    (pointer.x - middle.x).abs() <= width / 2. && (pointer.y - middle.y).abs() <= height / 2.
+}
+
+/// The user asked macOS for less movement. GPUI does not look at this setting by itself.
+pub fn reduce_motion() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
 /// The screen the user is working on: the one with the focused window, else the one with the pointer.
