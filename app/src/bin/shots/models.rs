@@ -19,7 +19,7 @@ fn card(ix: usize) -> Point<Pixels> {
 /// The bin of a card, left of its Use button.
 fn bin(ix: usize) -> Point<Pixels> {
     let middle = card(ix);
-    point(middle.x + px(85.), middle.y + px(56.))
+    point(middle.x + px(61.), middle.y + px(56.))
 }
 
 /// One in use, one more downloaded, the rest not here.
@@ -135,6 +135,9 @@ pub fn draw(studio: &mut Studio) {
         shot(studio, "delete");
         studio.keys(any, &["escape"]);
         shot(studio, "delete-escaped");
+        // The model in use can go too, from the large card.
+        studio.pointer(any, point(px(550.), px(190.)));
+        shot(studio, "hero-bin");
         studio.pointer(any, away);
 
         // Another model taken into use moves into the large card.
