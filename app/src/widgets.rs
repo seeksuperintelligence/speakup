@@ -272,8 +272,8 @@ impl RenderOnce for Toggle {
             .aria_toggled(if on { Toggled::True } else { Toggled::False })
             .tab_index(0)
             .flex_none()
-            .w(u(38.))
-            .h(u(22.))
+            .w(u(40.))
+            .h(u(24.))
             .rounded_full()
             .cursor_pointer()
             .focus_visible(focus_ring(&theme))
@@ -288,7 +288,7 @@ impl RenderOnce for Toggle {
                         .absolute()
                         .top(u(2.))
                         .left(u(2. + 16. * t))
-                        .size(u(18.))
+                        .size(u(20.))
                         .rounded_full()
                         .bg(gpui::white())
                         .shadow(vec![BoxShadow {
@@ -526,10 +526,13 @@ impl RenderOnce for Segments {
             .relative()
             .flex()
             .flex_none()
-            .h(u(30.))
+            // A well as dark as the window, 32 high with its edge, like a button.
+            .h(u(BUTTON))
             .p(u(2.))
             .rounded(u(RADIUS))
-            .bg(theme.fill_2)
+            .bg(theme.window_bg)
+            .border_1()
+            .border_color(theme.surface_border)
             .child(
                 div()
                     .absolute()
@@ -537,13 +540,16 @@ impl RenderOnce for Segments {
                     .bottom(u(2.))
                     .rounded(u(RADIUS - 2.))
                     .bg(theme.thumb)
-                    .shadow(vec![BoxShadow {
-                        color: gpui::black().opacity(0.25),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(2.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
+                    .shadow(vec![
+                        BoxShadow {
+                            color: gpui::black().opacity(if theme.dark { 0.4 } else { 0.12 }),
+                            offset: point(px(0.), px(1.)),
+                            blur_radius: px(2.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        },
+                        highlight(&theme),
+                    ])
                     .with_spring("highlight", SpringAnimation::new(SNAPPY).to(selected as f32), move |el, at| {
                         let (left, width) = between(&widths, at);
                         el.left(u(2. + left)).w(u(width))
@@ -566,8 +572,7 @@ impl RenderOnce for Segments {
                     .rounded(u(RADIUS - 2.))
                     .text_size(u(14.))
                     .line_height(u(20.))
-                    .text_color(if on { theme.text } else { theme.text_2 })
-                    .when(on, |el| el.font_weight(MEDIUM))
+                    .text_color(if on { theme.text } else { theme.text_quiet })
                     .cursor_pointer()
                     .hover(move |style| style.text_color(theme.text))
                     .focus_visible(focus_ring(&theme))
