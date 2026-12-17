@@ -19,7 +19,7 @@ use gpui::{
     App, Context, Div, FontWeight, IntoElement, Render, Role, ScrollHandle, SharedString, Subscription,
     Task, Toggled, Window, div, prelude::*, px,
 };
-use speakup_core::{ModelInfo, ModelState, Trigger, catalog::Kind};
+use speakup_core::{ModelInfo, ModelState, Trigger};
 use std::time::Duration;
 
 /// Rows of the list at first. With more models than this the last row opens the rest.
@@ -423,7 +423,7 @@ impl Render for WelcomePage {
         let entity = state::state(cx);
         let state = entity.read(cx);
         let models: Vec<Seen> =
-            state.models.iter().filter(|m| m.info.kind == Kind::Speech).map(|m| Seen::new(m, state)).collect();
+            state.models.iter().map(|m| Seen::new(m, state)).collect();
         // A download from an earlier start is what people want to go on with.
         let picked = self.picked.or_else(|| models.iter().find(|m| m.state != ModelState::Absent).map(|m| m.info.id));
         self.picked = picked.or_else(|| models.first().map(|m| m.info.id));

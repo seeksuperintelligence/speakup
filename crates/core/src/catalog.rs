@@ -1,13 +1,5 @@
 //! The models people can download. Every file is pinned to one revision and checked by its SHA-256.
 
-/// What a model is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Speech,
-    /// A small language model that tidies punctuation when a dictation ends. Optional.
-    Cleanup,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelInfo {
     /// Stable, and also the name of the file on disk without its ending.
@@ -15,7 +7,6 @@ pub struct ModelInfo {
     pub name: &'static str,
     /// One short sentence in plain words.
     pub about: &'static str,
-    pub kind: Kind,
     /// For example "handy-computer/parakeet-unified-en-0.6b-gguf".
     pub repo: &'static str,
     pub file: &'static str,
@@ -64,44 +55,95 @@ pub fn find(id: &str) -> Option<&'static ModelInfo> {
 }
 
 const EN: &[&str] = &["en"];
+/// The same 14 for both Cohere models.
+const COHERE: &[&str] = &["en", "ar", "de", "el", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"];
 const EUROPE: &[&str] = &[
-    "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv",
-    "ru", "uk",
+    "en", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl",
+    "sv", "uk",
+];
+const WHISPER: &[&str] = &[
+    "en", "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "es", "et", "eu", "fa",
+    "fi", "fil", "fo", "fr", "gl", "gu", "ha", "haw", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jv", "ka", "kk", "km", "kn",
+    "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "nb", "ne", "nl", "nn", "oc", "pa", "pl",
+    "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tr", "tt",
+    "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh",
 ];
 
-/// In the order they are shown: the best place to start first, then from small to large.
-/// TODO(catalog): sizes, hashes, revisions and measured numbers.
+/// In the order they are shown, from small to large. `right` and `wait` are measured in `docs/models.md`.
 pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
-        id: "parakeet-unified-en-0.6b-q4",
+        id: "parakeet-unified-en-0.6b-Q4_K_M",
         name: "Parakeet Unified",
-        about: "Types as you talk. The best place to start.",
-        kind: Kind::Speech,
+        about: "English, with the words showing while you talk.",
         repo: "handy-computer/parakeet-unified-en-0.6b-gguf",
         file: "parakeet-unified-en-0.6b-Q4_K_M.gguf",
-        revision: "main",
-        bytes: 477_000_000,
-        sha256: "",
+        revision: "843b1b175ace04f5a89d379c79e2518c0d065b25",
+        bytes: 477_274_496,
+        sha256: "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929",
         languages: EN,
         live: true,
-        wait: 0.1,
-        right: 94.,
-        license: "CC BY 4.0",
+        wait: 0.,
+        right: 0.,
+        license: "NVIDIA Open Model License",
     },
     ModelInfo {
-        id: "parakeet-ultra-q4",
-        name: "Parakeet Ultra",
-        about: "Very fast and accurate across Europe.",
-        kind: Kind::Speech,
-        repo: "handy-computer/parakeet-ultra-gguf",
-        file: "parakeet-ultra-Q4_K_M.gguf",
-        revision: "main",
-        bytes: 486_300_000,
-        sha256: "c69b7a5f9071a7afd8a1818ef7ae542c386c4b01ed0cac380c19a99947646bf9",
-        languages: EUROPE,
+        id: "cohere-transcribe-2.0-nano-Q8_0",
+        name: "Cohere Nano",
+        about: "Accurate text in 14 languages from a small model.",
+        repo: "handy-computer/cohere-transcribe-2.0-nano-gguf",
+        file: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+        revision: "e964315c3683c5c767418452ccce0819f455ac11",
+        bytes: 527_797_280,
+        sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+        languages: COHERE,
         live: false,
-        wait: 0.2,
-        right: 94.,
-        license: "CC BY 4.0",
+        wait: 0.,
+        right: 0.,
+        license: "Apache 2.0",
+    },
+    ModelInfo {
+        id: "nemotron-labs-unified-asr-0.6b-Q8_0",
+        name: "Nemotron Unified",
+        about: "25 European languages, with the words showing while you talk.",
+        repo: "handy-computer/nemotron-labs-unified-asr-0.6b-gguf",
+        file: "nemotron-labs-unified-asr-0.6b-Q8_0.gguf",
+        revision: "b4e9896606dea32ab54d35ad8751e54864fb1af2",
+        bytes: 740_361_088,
+        sha256: "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c",
+        languages: EUROPE,
+        live: true,
+        wait: 0.,
+        right: 0.,
+        license: "OpenMDW 1.1",
+    },
+    ModelInfo {
+        id: "whisper-large-v3-turbo-Q8_0",
+        name: "Whisper Turbo",
+        about: "Almost any language, also the less common ones.",
+        repo: "handy-computer/whisper-large-v3-turbo-gguf",
+        file: "whisper-large-v3-turbo-Q8_0.gguf",
+        revision: "18ada752005f5fddef499256f9a458d0b37a203a",
+        bytes: 886_381_728,
+        sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
+        languages: WHISPER,
+        live: false,
+        wait: 0.,
+        right: 0.,
+        license: "MIT",
+    },
+    ModelInfo {
+        id: "cohere-transcribe-2.0-Q4_K_M",
+        name: "Cohere Large",
+        about: "The fewest mistakes in 14 languages.",
+        repo: "handy-computer/cohere-transcribe-2.0-gguf",
+        file: "cohere-transcribe-2.0-Q4_K_M.gguf",
+        revision: "c5ee570b152bafdede71a08da15a10526d889209",
+        bytes: 1_404_711_296,
+        sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
+        languages: COHERE,
+        live: false,
+        wait: 0.,
+        right: 0.,
+        license: "Apache 2.0",
     },
 ];

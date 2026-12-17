@@ -15,7 +15,7 @@ use gpui::{
     KeyDownEvent, Render, Role, ScrollHandle, SharedString, SpringAnimation, Subscription, Window, div, linear_color_stop,
     linear_gradient, prelude::*, px, relative,
 };
-use speakup_core::{ModelInfo, ModelState, catalog::Kind};
+use speakup_core::{ModelInfo, ModelState};
 use std::sync::Arc;
 
 pub struct ModelsPage {
@@ -123,7 +123,7 @@ impl ModelsPage {
             let mut lines: Vec<Line> = state
                 .models
                 .iter()
-                .filter(|m| m.info.kind == Kind::Speech && m.info.live == live)
+                .filter(|m| m.info.live == live)
                 .map(|m| {
                     let doing = Doing::of(m.info, &m.state, state, self.asking == Some(m.info.id));
                     let wrong = doing.wrong(m.info, &m.state, state);

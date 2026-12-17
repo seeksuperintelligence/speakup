@@ -7,7 +7,7 @@ pub mod mic;
 pub mod settings;
 pub mod shortcut;
 
-pub use catalog::{Kind, ModelInfo, ModelState};
+pub use catalog::{ModelInfo, ModelState};
 pub use history::Entry;
 pub use mic::{Connection, Mic, MicChoice};
 pub use settings::{Cleanup, Keep, Replacement, Settings, Trigger};

@@ -2,7 +2,7 @@
 
 use super::{Happened, Live};
 use crate::state::{Engine as EngineState, State};
-use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger, catalog};
+use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger};
 use speakup_mac::login;
 use speakup_speech::{Speech, Wishes};
 use speakup_store::{self as store, Store};
@@ -77,7 +77,7 @@ impl Live {
     /// Loads the chosen model. If there is none, the first one on this Mac will do.
     pub(super) fn load(&mut self, state: &mut State) {
         if state.in_use().is_none() {
-            let here = state.models.iter().find(|m| m.info.kind == catalog::Kind::Speech && m.state == ModelState::Ready);
+            let here = state.models.iter().find(|m| m.state == ModelState::Ready);
             state.settings.model = here.map(|m| m.info.id.to_string()).or(state.settings.model.take());
         }
         match state.in_use().map(|model| model.info.id) {
