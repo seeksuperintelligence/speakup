@@ -132,6 +132,8 @@ pub struct PillView {
     wave: Wave,
     /// How long the dictation took so far, or in the end.
     seconds: u64,
+    /// The words came, so the pill is wide until the end.
+    has_words: bool,
     words_width: f32,
     words_cut: usize,
     /// How far the words still have to slide to the left.
@@ -155,6 +157,7 @@ impl PillView {
             width: Spring::default(),
             wave: Wave::default(),
             seconds: 0,
+            has_words: false,
             words_width: 0.,
             words_cut: 0,
             slide: Spring::default(),
@@ -176,14 +179,15 @@ impl PillView {
             return;
         }
         self.since = Instant::now();
+        if phase.is_busy() && !self.phase.is_busy() {
+            self.wave = Wave::default();
+            self.seconds = 0;
+            self.has_words = false;
+            self.words_width = 0.;
+            self.slide.jump(0.);
+        }
         self.wake = match phase {
-            Phase::Opening => {
-                self.wave = Wave::default();
-                self.seconds = 0;
-                self.words_width = 0.;
-                self.slide.jump(0.);
-                Some(self.wake_after(PATIENCE, cx))
-            }
+            Phase::Opening => Some(self.wake_after(PATIENCE, cx)),
             Phase::Finishing => Some(self.wake_after(RUN_OUT, cx)),
             _ => None,
         };
@@ -199,8 +203,17 @@ impl PillView {
         })
     }
 
+    fn gone(&mut self) {
+        if self.leaving {
+            self.look = None;
+            self.old = None;
+            self.shown = 0.;
+            self.width.jump(0.);
+        }
+    }
+
     /// What should be seen now.
-    fn wanted(&self, cx: &App) -> Option<Look> {
+    fn wanted(&mut self, cx: &App) -> Option<Look> {
         let passed = self.since.elapsed();
         match &self.phase {
             Phase::Idle => self.look.clone(), // It fades out as it is.
@@ -208,9 +221,10 @@ impl PillView {
             Phase::Opening => Some(Look::Ready),
             Phase::Listening { .. } => {
                 let state = state::state(cx).read(cx);
-                let words = !state.typing_live && !(state.settled.is_empty() && state.guess.is_empty());
                 // Once the words are there the pill keeps its size.
-                Some(Look::Listening { words: words || self.look == Some(Look::Listening { words: true }) })
+                self.has_words = !state.typing_live
+                    && (self.has_words || !(state.settled.is_empty() && state.guess.is_empty()));
+                Some(Look::Listening { words: self.has_words })
             }
             Phase::Finishing if passed < RUN_OUT && matches!(self.look, Some(Look::Listening { .. })) => self.look.clone(),
             Phase::Finishing => Some(Look::Working),
@@ -249,9 +263,7 @@ impl PillView {
             (self.shown + seconds / 0.16).min(1.)
         };
         if self.leaving && self.shown == 0. {
-            self.look = None;
-            self.old = None;
-            self.width.jump(0.);
+            self.gone();
             return false;
         }
 
