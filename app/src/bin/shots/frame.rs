@@ -1,4 +1,4 @@
-//! The frame around the pages: sidebar, panel, the first run states in the sidebar's box, the menu of inputs.
+//! The frame around the pages: the top bar, the first run states in the talk box, the menu of inputs, undo.
 
 use crate::Studio;
 use gpui::{AnyWindowHandle, point, px};
@@ -17,7 +17,7 @@ pub fn draw(studio: &mut Studio) {
         let window = studio.window(theme, DEFAULT_SIZE);
         let any: AnyWindowHandle = window.into();
         let name = |state: &str| format!("frame-{look}-{state}");
-        studio.go(window, Section::Settings);
+        studio.go(window, Section::Home);
         studio.set(|_| {});
         studio.shot(any, &name("normal"));
 
