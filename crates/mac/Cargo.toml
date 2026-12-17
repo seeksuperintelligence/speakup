@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# SPEAKUP_TARGET=<pid> makes the typist treat that app as the one in front, for tests in the background.
+rehearsal = []
+
 [dependencies]
 speakup-core = { workspace = true }
 anyhow = { workspace = true }

@@ -82,8 +82,8 @@ pub fn find() -> (Place, Option<Target>) {
         return (Place::Password, None);
     }
     Ax::system().limit(0.25);
-    let front = ax::front_pid();
-    let Some(pid) = ax::keyboard_pid().or(front) else { return (Place::Nowhere { app: None }, None) };
+    let front = front_pid();
+    let Some(pid) = keyboard_pid().or(front) else { return (Place::Nowhere { app: None }, None) };
     let app = apps::name(pid);
     // Asking ourselves would wait for our own main thread, which may be waiting for this answer.
     if pid == std::process::id() as i32 {
@@ -163,10 +163,34 @@ fn before_cursor(field: &Ax) -> Option<String> {
     if len == 0 { None } else { field.text_in(at - len, len).ok() }
 }
 
+/// With `SPEAKUP_TARGET=<pid>` a rehearsal types into that app as if it was in front, so a test can type
+/// into a window in the background and leave the keyboard to the person at the Mac.
+#[cfg(feature = "rehearsal")]
+fn stand_in() -> Option<i32> {
+    std::env::var("SPEAKUP_TARGET").ok()?.parse().ok()
+}
+#[cfg(not(feature = "rehearsal"))]
+fn stand_in() -> Option<i32> {
+    None
+}
+
+fn front_pid() -> Option<i32> {
+    stand_in().or_else(ax::front_pid)
+}
+
+fn keyboard_pid() -> Option<i32> {
+    stand_in().or_else(ax::keyboard_pid)
+}
+
 impl Target {
+    /// The text field, when the app shows one.
+    pub fn field(&self) -> Option<&Ax> {
+        self.field.as_ref()
+    }
+
     /// May the next piece be typed? Takes microseconds, so it is asked before every piece.
     pub fn in_front(&self) -> Result<(), Wait> {
-        let front = ax::front_pid();
+        let front = front_pid();
         if front != self.front {
             return Err(Wait::Elsewhere { app: front.and_then(apps::name) });
         }
@@ -178,7 +202,7 @@ impl Target {
 
     /// A panel of another app can take the keyboard while the active app stays the same.
     pub fn has_keyboard(&self) -> Result<(), Wait> {
-        match ax::keyboard_pid() {
+        match keyboard_pid() {
             Some(pid) if pid != self.pid => Err(Wait::Elsewhere { app: apps::name(pid) }),
             // No answer says nothing. The app is busy, and it is still the active one.
             _ => Ok(()),

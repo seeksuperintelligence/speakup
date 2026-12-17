@@ -10,7 +10,7 @@ default-run = "speakup"
 # Draws every screen with the real renderer into PNG files, without opening a window:
 #   cargo run --target-dir target/shots --features shots --bin shots -- <folder>
 # A sound file can stand in for the microphone: SPEAKUP_MIC_FILE=sentence.wav (16 kHz mono).
-rehearsal = []
+rehearsal = ["speakup-mac/rehearsal"]
 shots = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_apple", "dep:image"]
 
 [[bin]]
