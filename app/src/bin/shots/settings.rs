@@ -70,6 +70,8 @@ pub fn draw(studio: &mut Studio) {
         let any = open(studio, theme, WINDOW);
         studio.pointer(any, point(px(600.), px(418.)));
         studio.shot(any, &name("mic-hover"));
+        // Over the title, where nothing reacts.
+        studio.pointer(any, point(px(700.), px(40.)));
 
         // The shortcut listens, and is refused.
         studio.set(|state| {
