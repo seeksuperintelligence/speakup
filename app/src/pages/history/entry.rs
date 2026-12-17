@@ -5,25 +5,25 @@ use crate::{
     assets::Icon,
     pages::{icon_button, untipped_icon_button},
     state,
-    theme::{ActiveTheme, RADIUS, u},
-    widgets::tip_note,
+    theme::{ActiveTheme, u},
+    widgets::{surface_part, tip_note},
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontFeatures, HighlightStyle, Hsla, IntoElement, Role,
-    SharedString, StrikethroughStyle, StyledText, Window, div, ease_out_quint, prelude::*, px,
+    SharedString, StrikethroughStyle, StyledText, div, ease_out_quint, prelude::*, px,
 };
 use speakup_core::Entry;
 use speakup_text::{Mark, MarkKind, marks};
 use std::{ops::Range, sync::Arc, time::Duration};
 
-/// The time, or the two buttons in its place.
-const TIME: f32 = 64.;
 /// Between the words and the time.
-const GAP: f32 = 28.;
-/// Under every entry.
-pub const BELOW: f32 = 24.;
-/// How far the fill of the selected entry reaches past the words.
-const AROUND: (f32, f32) = (12., 8.);
+const GAP: f32 = 20.;
+/// The words are 15/20, and the time 13 on the same 20.
+const LINE: f32 = 20.;
+/// Around the words in a row: above and below, and at the sides.
+pub(super) const PAD: (f32, f32) = (13., 16.);
+/// The two buttons that take the time's place: 16 icons 14 apart, so the time's place is at least this wide.
+const BUTTONS: f32 = 16. * 2. + 14.;
 
 /// There is something to show under "What was heard".
 pub fn heard_differs(entry: &Entry) -> bool {
@@ -31,7 +31,8 @@ pub fn heard_differs(entry: &Entry) -> bool {
 }
 
 impl HistoryPage {
-    pub(super) fn entry(&mut self, at: usize, id: u64, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// One row of a day's box. `first` and `last` say where it is in that box: the box is drawn in parts.
+    pub(super) fn entry(&mut self, at: usize, id: u64, (first, last): (bool, bool), cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let state = state::state(cx);
         let Some(entry) = state.read(cx).history.get(at).filter(|entry| entry.id == id) else {
@@ -56,7 +57,7 @@ impl HistoryPage {
             .flex_1()
             .min_w_0()
             .text_color(theme.text)
-            .line_height(u(22.))
+            .line_height(u(LINE))
             .when(has_heard, |el| {
                 el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -76,22 +77,24 @@ impl HistoryPage {
             words.child(StyledText::new(entry.text.clone()).with_highlights(hits)).into_any_element()
         };
 
-        // The time and the buttons share one place, and the buttons never make the line taller.
+        // The time and the buttons share one place, and the buttons never make the row taller.
         let shown = lit || copied;
         let time = div()
             .text_size(u(13.))
-            .line_height(u(22.))
+            .line_height(u(LINE))
             .text_color(theme.text_3)
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .whitespace_nowrap()
             .when(shown, |el| el.opacity(0.))
             .when(pointing && !shown, |el| el.group_hover("entry", |style| style.opacity(0.)))
             .child(time);
+        // 28 squares around 16 icons: 6 out past the edge of the words' column, centred on the first line.
         let buttons = div()
             .absolute()
-            .top(u(-3.))
+            .top(u((LINE - 28.) / 2.))
             .right(u(-6.))
             .flex()
+            .gap(u(2.))
             .opacity(if shown { 1. } else { 0. })
             .when(pointing, |el| el.group_hover("entry", |style| style.opacity(1.)))
             .child(
@@ -104,10 +107,12 @@ impl HistoryPage {
                     .on_click(cx.listener(move |this, _, _, cx| this.copy(id, cx))),
             )
             .child(icon_button("delete", Icon::Trash, 16., "Delete", cx).tab_stop(false).on_click(cx.listener(move |this, _, _, cx| this.delete(id, cx))));
-        let side = div().relative().flex_none().w(u(TIME)).flex().justify_end().child(time).child(buttons);
+        let side = div().relative().flex_none().min_w(u(BUTTONS)).flex().justify_end().child(time).child(buttons);
 
-        let (x, y) = AROUND;
-        let row = div()
+        // The tint is mixed into the part's own fill, so that it keeps to the box's round corners.
+        let tint = |amount: f32| theme.surface.blend(theme.fill_2.opacity(amount));
+        let (y, x) = PAD;
+        let row = surface_part(first, last, cx)
             .id(("entry", id))
             .role(Role::ListItem)
             .aria_label(label)
@@ -116,19 +121,18 @@ impl HistoryPage {
             .flex()
             .items_start()
             .gap(u(GAP))
-            .mx(u(-x))
             .px(u(x))
-            .my(u(-y))
-            .py(u(y))
-            .rounded(u(RADIUS))
-            .when(lit, |el| el.bg(theme.fill_2))
+            // The line between two rows lies over the top of the lower one.
+            .pt(u(if first { y } else { y + 1. }))
+            .pb(u(y))
+            .when(lit, |el| el.bg(tint(1.)))
+            .when(pointing, |el| el.hover(move |style| style.bg(tint(0.6))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected = Some(id);
                 cx.notify();
             }))
             .child(words)
             .child(side);
-        let row = div().pb(u(BELOW)).child(row);
         if self.fresh.contains(&id) {
             row.with_animation(("fresh", id), Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()), |el, t| el.opacity(t))
                 .into_any_element()

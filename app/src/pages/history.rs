@@ -8,11 +8,12 @@ mod find;
 mod when;
 
 use crate::{
+    assets::{Icon, icon},
     pages::{heading, inset, titled},
     state::{self, Command, State},
     text_input::{self, Changed, TextInput},
     theme::{ActiveTheme, RADIUS, u},
-    widgets::Scrollbar,
+    widgets::{Scrollbar, surface},
     window::side::UNDO,
 };
 use find::Query;
@@ -64,7 +65,7 @@ pub struct HistoryPage {
     /// The searched form of every entry, made with the first search and dropped after it.
     folded: Vec<Box<str>>,
     found: usize,
-    /// Cmd-F asked for the search field, which is only there by itself with more than `SEARCH_FROM` entries.
+    /// Cmd-F asked for the search field, which is only there by itself when there is something to search.
     finding: bool,
     selected: Option<u64>,
     /// The pointer decides which row is lit, until a key moves the selection.
@@ -74,6 +75,8 @@ pub struct HistoryPage {
     /// Ids that came in while the page was there. They fade in, once.
     fresh: HashSet<u64>,
     fading: Option<Task<()>>,
+    /// An entry to scroll to once the list has measured the rows that just changed around it.
+    reveal_later: Option<u64>,
     _subs: [Subscription; 3],
 }
 
@@ -83,12 +86,23 @@ impl Focusable for HistoryPage {
     }
 }
 
-/// The height of an entry with one line of words, which most have. The list corrects it when a row is drawn.
-const USUAL_HEIGHT: f32 = 46.;
-/// With this many entries or fewer a search field is more in the way than a help.
-const SEARCH_FROM: usize = 8;
-/// Space under the last row, and what `reveal` keeps free below a row.
+/// The height of an entry with one line of words, which most have: 13 + 20 + 13 and the line above it.
+/// The list corrects it when a row is drawn.
+const USUAL_HEIGHT: f32 = 47.;
+/// Space under the last box, and what `reveal` keeps free below a row.
 const BOTTOM: f32 = 24.;
+/// Between a day's box and the next day's label, and between that label and its box.
+const BETWEEN_DAYS: f32 = 20.;
+const UNDER_DAY: f32 = 8.;
+
+/// How many rows the list built since the last `take_built`, to prove that only the visible ones are.
+#[cfg(feature = "shots")]
+static BUILT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(feature = "shots")]
+pub fn take_built() -> usize {
+    BUILT.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
 
 impl HistoryPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -125,6 +139,7 @@ impl HistoryPage {
             heard: HashSet::new(),
             fresh: HashSet::new(),
             fading: None,
+            reveal_later: None,
             _subs,
         };
         this.follow(cx);
@@ -212,9 +227,11 @@ impl HistoryPage {
         } else if !old.is_empty() || new > 0 {
             self.list.splice(old, new);
         }
-        // The row under a heading that went away has its space above it again.
-        if start < rows.len() && start < self.rows.len() {
-            self.list.remeasure_items(start..start + 1);
+        // A row's place in its day's box sets its height: the one before the change and the one after it
+        // can have become the first or last of a day, or of the list.
+        let around = start.saturating_sub(1)..(start + new + 1).min(rows.len());
+        if !around.is_empty() && !self.rows.is_empty() {
+            self.list.remeasure_items(around);
         }
         self.rows = rows;
         cx.notify();
@@ -247,7 +264,7 @@ impl HistoryPage {
     }
 
     fn shows_search(&self, window: &Window, cx: &App) -> bool {
-        self.known.len() > SEARCH_FROM || self.finding || !self.query.is_empty() || self.search.read(cx).is_focused(window)
+        !self.known.is_empty() || self.finding || !self.query.is_empty() || self.search.read(cx).is_focused(window)
     }
 
     // ---- one row
@@ -341,8 +358,6 @@ impl HistoryPage {
 
     /// At once: the footer offers "Undo" for a while.
     fn delete(&mut self, id: u64, cx: &mut Context<Self>) {
-        // The search field stays when the ninth one goes, so that the list does not jump up under the pointer.
-        self.finding |= self.known.len() > SEARCH_FROM;
         // The selection goes to the next one, so that Backspace can be pressed again.
         if self.selected == Some(id) {
             let ids: Vec<u64> = self.rows.iter().filter_map(|row| if let Row::Entry(_, id) = row { Some(*id) } else { None }).collect();
@@ -350,9 +365,8 @@ impl HistoryPage {
         }
         state::act(Command::Delete(id), cx);
         self.follow(cx);
-        if let Some(ix) = self.selected.and_then(|id| self.row_of(id)).filter(|_| !self.pointing) {
-            self.reveal(ix, cx);
-        }
+        // The rows around the gap are measured again in the next frame; until then their place is unknown.
+        self.reveal_later = self.selected.filter(|_| !self.pointing);
     }
 
     fn toggle_heard(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -443,9 +457,12 @@ impl HistoryPage {
         state::act(Command::UndoDelete, cx);
         self.follow(cx);
         if let [id] = back[..]
-            && let Some(ix) = self.row_of(id)
+            && self.row_of(id).is_some()
         {
-            self.select(ix, cx);
+            self.selected = Some(id);
+            self.pointing = false;
+            self.reveal_later = Some(id);
+            cx.notify();
         }
     }
 }
@@ -475,31 +492,46 @@ impl HistoryPage {
         div()
             .flex()
             .items_center()
+            .gap(u(8.))
             .h(u(32.))
-            .px(u(11.)) // and one for the border
+            .px(u(9.)) // and one for the border
             .rounded(u(RADIUS))
             .bg(theme.fill_2)
             .border_1()
-            .border_color(if focused { theme.accent } else { theme.accent.opacity(0.) })
+            .border_color(if focused { theme.accent } else { theme.surface_border })
             .text_size(u(14.))
-            .child(self.search.clone())
+            .child(icon(Icon::Search, 16.).text_color(theme.text_3))
+            .child(div().flex_1().min_w_0().child(self.search.clone()))
     }
 
-    /// Instead of the list when there is nothing in it: one line where the first entry would be.
+    /// Instead of the list when there is nothing in it: one row in a box, where the first entry would be.
     fn nothing(&self, cx: &App) -> impl IntoElement {
         let text: SharedString = if self.query.is_empty() {
             "What you say shows up here.".into()
         } else {
             format!("Nothing found for “{}”", self.search.read(cx).text().trim()).into()
         };
-        div().text_color(cx.theme().text_3).child(text)
+        let (y, x) = entry::PAD;
+        surface(cx).py(u(y)).px(u(x)).line_height(u(20.)).text_color(cx.theme().text_quiet).child(text)
     }
 
-    fn line(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn line(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(feature = "shots")]
+        BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let content = match self.rows.get(ix).copied() {
-            // 34 from the last entry to a day (it has 24 under it already), nothing above the first.
-            Some(Row::Day(day)) => div().when(ix > 0, |el| el.pt(u(34. - entry::BELOW))).pb(u(12.)).child(heading(day.title(&self.today), cx)).into_any_element(),
-            Some(Row::Entry(at, id)) => self.entry(at, id, window, cx),
+            // The first day starts at the top, every other one 20 under the box before it.
+            Some(Row::Day(day)) => div()
+                .when(ix > 0, |el| el.pt(u(BETWEEN_DAYS)))
+                .pb(u(UNDER_DAY))
+                .child(heading(day.title(&self.today), cx))
+                .into_any_element(),
+            Some(Row::Entry(at, id)) => {
+                // Each row draws its own part of the day's box.
+                let first = ix == 0 || matches!(self.rows[ix - 1], Row::Day(_));
+                let last = !matches!(self.rows.get(ix + 1), Some(Row::Entry(..)));
+                let end = ix + 1 == self.rows.len();
+                div().when(end, |el| el.pb(u(BOTTOM))).child(self.entry(at, id, (first, last), cx)).into_any_element()
+            }
             None => return div().into_any_element(),
         };
         inset(content).into_any_element()
@@ -508,6 +540,14 @@ impl HistoryPage {
 
 impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(id) = self.reveal_later.take() {
+            cx.on_next_frame(window, move |this, _, cx| {
+                if let Some(ix) = this.row_of(id) {
+                    this.reveal(ix, cx);
+                    cx.notify();
+                }
+            });
+        }
         let empty = self.rows.is_empty();
         let searching = self.shows_search(window, cx);
         // The list's own room above the first day, under the title line's fade.
@@ -558,7 +598,7 @@ impl Render for HistoryPage {
                     }))
                     .when(empty, |el| el.child(inset(self.nothing(cx)).pt(u(top))))
                     .when(!empty, |el| {
-                        el.child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.line(ix, window, cx))).size_full().pt(u(top)))
+                        el.child(list(self.list.clone(), cx.processor(|this, ix, _, cx| this.line(ix, cx))).size_full().pt(u(top)))
                             .children(crate::pages::fades(cx))
                             .child(Scrollbar::new("history-scrollbar", &self.list))
                     }),
