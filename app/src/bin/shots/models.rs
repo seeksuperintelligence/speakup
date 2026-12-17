@@ -42,7 +42,7 @@ pub fn draw(studio: &mut Studio) {
         let window = studio.window(theme, DEFAULT_SIZE);
         let any: AnyWindowHandle = window.into();
         let shot = |studio: &mut Studio, state: &str| studio.shot(any, &format!("models-{look}-{state}"));
-        studio.go(window, Section::Models);
+        studio.go(window, Section::Home);
         studio.pointer(any, away);
 
         studio.set(rest);
@@ -104,7 +104,7 @@ pub fn draw(studio: &mut Studio) {
         shot(studio, "first-launch");
 
         let small = studio.window(theme, (640., 480.));
-        studio.go(small, Section::Models);
+        studio.go(small, Section::Home);
         studio.set(|state| {
             rest(state);
             let bytes = state.models[1].info.bytes;

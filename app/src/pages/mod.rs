@@ -1,77 +1,55 @@
-//! The pages of the window. Each one is a view that watches `State`, drawn inside the main panel.
-//! A page is its title line and a body of groups: a grey label over a box of rows.
+//! The pages of the window. Each one is a view that watches `State`, drawn below the top bar between the
+//! window's two outer lines (`theme::EDGE` from its sides), right on the window's colour. There are no
+//! page titles: the tabs say where you are. A page is boxes, 12 apart; Settings and History group them
+//! under grey labels.
 
 pub mod history;
-pub mod models;
+pub mod home;
 pub mod settings;
 
 use crate::{
     assets::{Icon, icon},
-    theme::{ActiveTheme, MEDIUM, PANEL_RADIUS, PANEL_SIDE, PANEL_TOP, ROW, TITLE, TITLE_BELOW, u},
+    theme::{ActiveTheme, GAP, MEDIUM, ROW, u},
     widgets::{focus_ring, surface, tip},
 };
-use gpui::{AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
+use gpui::{AnyElement, App, Div, ElementId, SharedString, Stateful, div, prelude::*};
 
-/// A whole page that scrolls: the title line, then `content`, which scrolls under it inside the panel.
-/// For a page that scrolls in its own way (a list, a tracked scroll handle) use `titled` and `scroller`.
+/// A whole page that scrolls. For a page that scrolls in its own way (a list, a tracked scroll handle)
+/// use `titled` and `scroller`.
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>, content: impl IntoElement, cx: &App) -> Div {
     titled(title, None, div().relative().size_full().child(scroller(id, content)).children(fades(cx)), cx)
 }
 
-/// The title of a page, 20/26 semibold, with `right` (such as the search field) at the end of its line,
-/// and `body` filling the rest of the panel. The body is `relative`, for fades and scroll bars.
-pub fn titled(title: impl Into<SharedString>, right: Option<AnyElement>, body: impl IntoElement, cx: &App) -> Div {
-    let theme = *cx.theme();
+/// A page with `right` (such as the search field) on a line of its own above `body`, which fills the rest.
+/// The title is not drawn, the tabs carry it. The body is `relative`, for fades and scroll bars.
+pub fn titled(_title: impl Into<SharedString>, right: Option<AnyElement>, body: impl IntoElement, _: &App) -> Div {
     div()
         .size_full()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_between()
-                .gap(u(16.))
-                .h(u(TITLE))
-                .mt(u(PANEL_TOP))
-                // The fade under the title takes the rest of the room below it.
-                .mb(u(TITLE_BELOW - FADE))
-                .px(u(PANEL_SIDE))
-                .child(
-                    div()
-                        .text_size(u(20.))
-                        .line_height(u(TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text)
-                        .truncate()
-                        .child(title.into()),
-                )
-                .children(right.map(|right| div().flex().flex_none().items_center().child(right))),
-        )
+        .children(right.map(|right| div().flex().flex_none().items_center().pb(u(GAP)).child(right)))
         .child(div().relative().flex_1().min_h_0().child(body))
 }
-
-/// The scrolling part of a page: `content` 24 from the panel's sides, with room at the top and the bottom
-/// for the fades. Add `.track_scroll(..)` to follow or move the scroll position.
+/// The scrolling part of a page: `content` from the outer line to the outer line, with room for the fades
+/// at the top and the bottom. Add `.track_scroll(..)` to follow or move the scroll position.
 pub fn scroller(id: impl Into<ElementId>, content: impl IntoElement) -> Stateful<Div> {
-    div().id(id).size_full().overflow_y_scroll().child(inset(div().pt(u(FADE)).pb(u(PANEL_SIDE)).child(content)))
+    div().id(id).size_full().overflow_y_scroll().child(inset(div().pt(u(FADE)).pb(u(FADE)).child(content)))
 }
 
-/// Content 24 from the panel's sides, for a page that scrolls in its own way, such as one row of a list.
+/// Content between the two outer lines, for a page that scrolls in its own way, such as one row of a list.
+/// The frame already keeps the page `EDGE` from the window's sides, so this only fills the width.
 pub fn inset(content: impl IntoElement) -> Div {
-    div().w_full().px(u(PANEL_SIDE)).child(div().w_full().min_w_0().child(content))
+    div().w_full().child(div().w_full().min_w_0().child(content))
 }
 
-/// Content scrolls under the title line and ends at the panel's bottom; both edges fade into the panel,
-/// so that a row cut there reads as "more". At rest only the empty room of `scroller` lies under them.
+/// Content that scrolls ends at the top bar and 16 above the window's bottom; both edges fade into the
+/// window, so that a row cut there reads as "more". At rest only the empty room of `scroller` lies under them.
 pub const FADE: f32 = 12.;
 
 /// The two fades over a scrolling body: put them into its `relative` parent with `.children(fades(cx))`.
-/// They stay clear of the panel's round corners.
 pub fn fades(cx: &App) -> [Div; 2] {
-    let bg = cx.theme().bg;
-    let edge = |el: Div| el.absolute().left(u(PANEL_RADIUS)).right(u(PANEL_RADIUS)).h(u(FADE));
+    let bg = cx.theme().window_bg;
+    let edge = |el: Div| el.absolute().left_0().right_0().h(u(FADE));
     let gradient = |angle| gpui::linear_gradient(angle, gpui::linear_color_stop(bg.opacity(0.), 0.), gpui::linear_color_stop(bg, 1.));
     [edge(div()).top_0().bg(gradient(0.)), edge(div()).bottom_0().bg(gradient(180.))]
 }

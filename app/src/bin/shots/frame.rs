@@ -41,8 +41,8 @@ pub fn draw(studio: &mut Studio) {
         studio.shot(any, &name("undo"));
 
         studio.set(|state| state.deleted = None);
-        // The microphone line of the sidebar's box.
-        studio.click(any, point(px(60.), px(DEFAULT_SIZE.1 - 38.)));
+        // The microphone chip at the right of the top bar.
+        studio.click(any, point(px(DEFAULT_SIZE.0 - 70.), px(28.)));
         studio.shot(any, &name("microphones"));
         studio.keys(any, &["escape"]);
 
@@ -50,7 +50,7 @@ pub fn draw(studio: &mut Studio) {
         studio.go(small, Section::History);
         studio.shot(small.into(), &name("small"));
         let wide = studio.window(theme, (1200., 800.));
-        studio.go(wide, Section::Models);
+        studio.go(wide, Section::Home);
         studio.shot(wide.into(), &name("wide"));
     }
 }

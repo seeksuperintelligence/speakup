@@ -5,7 +5,7 @@
 
 mod entry;
 mod find;
-mod when;
+pub mod when;
 
 use crate::{
     pages::{heading, inset, titled},
@@ -13,7 +13,7 @@ use crate::{
     text_input::{self, Changed, TextInput},
     theme::{ActiveTheme, RADIUS, u},
     widgets::Scrollbar,
-    window::side::UNDO,
+    window::UNDO,
 };
 use find::Query;
 use gpui::{
