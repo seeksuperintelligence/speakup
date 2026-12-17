@@ -11,7 +11,7 @@ mod words;
 use crate::{
     pages::page,
     state::{self, Engine, State},
-    theme::{BASE_REM, PANEL_INSET, PANEL_SIDE, PANEL_TOP, TITLE, TITLE_BELOW, u},
+    theme::{BASE_REM, PANEL_INSET, PANEL_SIDE, PANEL_TOP, SIDEBAR, TITLE, TITLE_BELOW, u},
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, FocusHandle, FontFeatures, IntoElement, Render, Subscription, Window,
@@ -142,8 +142,10 @@ impl Render for ModelsPage {
         let mut shown: Vec<Shown> = state.models.iter().map(|m| self.shown(m.info, &m.state, state, window, cx)).collect();
         let hero = shown.remove(top);
 
-        let height = card_height(window);
-        let mut rest = shown.into_iter().map(|shown| fade(shown.info.id, card::card(shown, height, cx))).collect::<Vec<_>>().into_iter();
+        let (width, height) = card_size(window);
+        // Too narrow for the icon of Download next to the accuracy.
+        let narrow = width < 266.;
+        let mut rest = shown.into_iter().map(|shown| fade(shown.info.id, card::card(shown, height, narrow, cx))).collect::<Vec<_>>().into_iter();
         let mut rows = Vec::new();
         while let Some(first) = rest.next() {
             rows.push(div().flex().gap(u(GAP)).child(first).children(rest.next()));
@@ -168,13 +170,17 @@ fn fade(id: &'static str, card: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// The grid fills the panel down to 24 from its bottom; in a smaller window its cards keep their least
-/// height and the page scrolls. It depends on the window alone, so no state can change it.
-fn card_height(window: &Window) -> f32 {
-    let height = f32::from(window.viewport_size().height) / f32::from(window.rem_size()) * BASE_REM;
+/// The size of a card of the grid. The grid fills the panel down to 24 from its bottom; in a smaller
+/// window its cards keep their least height and the page scrolls. It depends on the window alone, so
+/// no state can change it.
+fn card_size(window: &Window) -> (f32, f32) {
+    let viewport = window.viewport_size();
+    let design = |length: gpui::Pixels| f32::from(length) / f32::from(window.rem_size()) * BASE_REM;
+    // The sidebar, the panel's inset and its 1 px edges, and the room inside it.
+    let width = (design(viewport.width) - SIDEBAR - PANEL_INSET - 2. - 2. * PANEL_SIDE - GAP) / 2.;
     // The panel's inset and its 1 px edges, the title line, the large card and the gaps.
     let above = 2. * PANEL_INSET + 2. + PANEL_TOP + TITLE + TITLE_BELOW + HERO + 2. * GAP;
-    ((height - above - PANEL_SIDE) / 2.).max(CARD_MIN)
+    (width, ((design(viewport.height) - above - PANEL_SIDE) / 2.).max(CARD_MIN))
 }
 
 /// A click handler that ignores the second click of a double click. The buttons swap in place, so that

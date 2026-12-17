@@ -37,7 +37,7 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
         .gap(u(14.))
         .children(bin(&shown, cx))
         .child(link(info.id, &theme))
-        .child(div().flex().items_center().gap(u(6.)).children(actions(&shown, true, &theme, cx)));
+        .child(div().flex().items_center().gap(u(6.)).children(actions(&shown, Size::Large, &theme, cx)));
     let top = div()
         .flex()
         .items_center()
@@ -100,7 +100,7 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
 }
 
 /// A small card of the grid: name and arrow, one line, and at the bottom what can be done with it.
-pub fn card(shown: Shown, height: f32, cx: &mut Context<ModelsPage>) -> AnyElement {
+pub fn card(shown: Shown, height: f32, narrow: bool, cx: &mut Context<ModelsPage>) -> AnyElement {
     let theme = *cx.theme();
     let info = shown.info;
     let id = info.id;
@@ -120,7 +120,7 @@ pub fn card(shown: Shown, height: f32, cx: &mut Context<ModelsPage>) -> AnyEleme
                         .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
                 ),
         )
-        .child(div().mt(u(2.)).text_size(u(13.)).line_height(u(18.)).text_color(theme.text_quiet).truncate().child(info.about));
+        .child(div().mt(u(2.)).text_size(u(13.)).line_height(u(18.)).text_color(theme.text_quiet).line_clamp(2).child(info.about));
 
     frame(&shown, cx)
         .h(u(height))
@@ -138,7 +138,7 @@ pub fn card(shown: Shown, height: f32, cx: &mut Context<ModelsPage>) -> AnyEleme
         .shadow(raised(&theme))
         .hover(move |style| style.bg(hover))
         .child(top)
-        .child(bottom(&shown, &theme, cx))
+        .child(bottom(&shown, narrow, &theme, cx))
         .into_any_element()
 }
 
@@ -168,7 +168,7 @@ fn frame(shown: &Shown, cx: &mut Context<ModelsPage>) -> Stateful<Div> {
 }
 
 /// The bottom of a small card. It is always the same height, so the card never moves.
-fn bottom(shown: &Shown, theme: &Theme, cx: &mut Context<ModelsPage>) -> AnyElement {
+fn bottom(shown: &Shown, narrow: bool, theme: &Theme, cx: &mut Context<ModelsPage>) -> AnyElement {
     let info = shown.info;
     let note = shown.note.clone().unwrap_or_default();
     let quiet = |text: SharedString| div().text_color(theme.text_quiet).truncate().child(text);
@@ -187,8 +187,9 @@ fn bottom(shown: &Shown, theme: &Theme, cx: &mut Context<ModelsPage>) -> AnyElem
                 .gap(u(10.))
                 .h(u(BUTTON))
                 .mb(u(8.))
-                .child(quiet(note.into()).min_w_0().font_features(even_digits()))
-                .child(div().flex().flex_none().gap(u(6.)).children(actions(shown, false, theme, cx)));
+                // In the smallest window the time left can be cut short, so all of it is in a tooltip too.
+                .child(quiet(note.clone().into()).id("note").min_w_0().font_features(even_digits()).tooltip(tip(note, None)))
+                .child(div().flex().flex_none().gap(u(6.)).children(actions(shown, Size::Small { narrow }, theme, cx)));
             return div().text_size(u(13.)).line_height(u(18.)).child(row).child(bar(shown, theme)).into_any_element();
         }
         Doing::Retry | Doing::Broken => div()
@@ -207,13 +208,21 @@ fn bottom(shown: &Shown, theme: &Theme, cx: &mut Context<ModelsPage>) -> AnyElem
         .line_height(u(18.))
         .font_features(even_digits())
         .child(left.flex_1().min_w_0())
-        .child(div().flex().flex_none().items_center().gap(u(6.)).children(bin(shown, cx)).children(actions(shown, false, theme, cx)))
+        .child(div().flex().flex_none().items_center().gap(u(6.)).children(bin(shown, cx)).children(actions(shown, Size::Small { narrow }, theme, cx)))
         .into_any_element()
 }
 
 /// The buttons of a card for its state. Each keeps its id in every state, so the keyboard focus stays
 /// on it while it changes.
-fn actions(shown: &Shown, large: bool, theme: &Theme, cx: &mut Context<ModelsPage>) -> Vec<AnyElement> {
+/// Which card the buttons are for.
+#[derive(Clone, Copy, PartialEq)]
+enum Size {
+    Large,
+    /// `narrow`: the window is so small that Download goes without its icon.
+    Small { narrow: bool },
+}
+
+fn actions(shown: &Shown, card: Size, theme: &Theme, cx: &mut Context<ModelsPage>) -> Vec<AnyElement> {
     let id = shown.info.id;
     let send = |command: Command| once(move |_, _, cx| state::act(command.clone(), cx));
     let pause = |paused: bool| {
@@ -225,13 +234,15 @@ fn actions(shown: &Shown, large: bool, theme: &Theme, cx: &mut Context<ModelsPag
     match shown.doing {
         // The one blue button of the app: the first model, before there is any.
         Doing::Get => {
-            let kind = if large { ButtonKind::Primary } else { ButtonKind::Plain };
-            vec![Button::new("action").kind(kind).icon(Icon::Download).label("Download").on_click(send(Command::Download(id))).into_any_element()]
+            let kind = if card == Size::Large { ButtonKind::Primary } else { ButtonKind::Plain };
+            let button = Button::new("action").kind(kind).label("Download").on_click(send(Command::Download(id)));
+            let button = if card == (Size::Small { narrow: true }) { button } else { button.icon(Icon::Download) };
+            vec![button.into_any_element()]
         }
         Doing::NoRoom => vec![no_room(theme)],
         Doing::Loading => vec![pause(false), cancel()],
         Doing::Paused => vec![pause(true), cancel()],
-        Doing::Checking if large => vec![tag("Checking", None, theme)],
+        Doing::Checking if card == Size::Large => vec![tag("Checking", None, theme)],
         Doing::Checking => Vec::new(),
         Doing::Retry => vec![retry(Command::Download(id))],
         Doing::Broken => vec![retry(Command::Use(id))],
