@@ -243,6 +243,8 @@ fn settings(studio: &mut Studio) {
         let window = studio.window(theme, (DEFAULT_SIZE.0, 1150.));
         let any: AnyWindowHandle = window.into();
         studio.go(window, Section::Settings);
+        // The meters only run in the window that is in front.
+        studio.cx.update_window(any, |_, window, _| window.activate_window()).ok();
         studio.set(|state| {
             state.settings.words = ["Ghostty", "GPUI", "Siddharth"].map(String::from).to_vec();
             state.settings.replacements = vec![Replacement { said: "my email".into(), write: "me@example.com".into() }];
@@ -264,6 +266,10 @@ fn settings(studio: &mut Studio) {
             state.allowed.microphone = state::Permission::Unasked;
         });
         studio.shot(any, &format!("{look}-settings-missing"));
+        studio.click(any, gpui::point(px(410.), px(407.)));
+        studio.keys(any, &["f", "down"]);
+        studio.shot(any, &format!("{look}-settings-language"));
+        studio.keys(any, &["escape"]);
         studio.set(|state| {
             state.recorder = state::Recorder::Waiting { held: String::new() };
             state.mics.clear();
