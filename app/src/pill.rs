@@ -50,8 +50,13 @@ const ICON: f32 = 16.;
 /// The room for the words. It does not follow them, so nothing jumps while they come in.
 const WORDS: f32 = 320.;
 const CARET: f32 = 2.;
-const TEXT: f32 = 14.;
-const WORD_TEXT: f32 = 16.;
+/// SF Pro at the app's one size, for words and messages alike.
+const TEXT: f32 = 15.;
+/// The time is a number, so it takes the size of numbers.
+const CLOCK: f32 = 14.;
+/// Room for the button's own padding, which reaches past the pill's side margin.
+const BUTTON_OUT: f32 = 10.;
+const BUTTON_HEIGHT: f32 = 28.;
 
 fn white() -> Hsla {
     rgb(0xf9fafb).into()
@@ -86,6 +91,11 @@ fn text_width(text: &str, font: Font, text_size: f32, window: &Window) -> f32 {
     };
     let line = window.text_system().shape_line(text.to_string().into(), px(text_size), &[run], None);
     f32::from(line.width()).ceil()
+}
+
+/// The button of a message, with its padding of 12 on both sides.
+fn button_width(button: look::Button, window: &Window) -> f32 {
+    24. + text_width(button.label(), system(MEDIUM), TEXT, window)
 }
 
 /// A value that moves to its goal like a spring without any bounce.
@@ -135,8 +145,6 @@ pub struct PillView {
     wave: Wave,
     /// How long the dictation took so far, or in the end.
     seconds: u64,
-    /// The words came, so the pill is wide until the end.
-    has_words: bool,
     words_width: f32,
     words_cut: usize,
     /// How far the words still have to slide to the left.
@@ -160,7 +168,6 @@ impl PillView {
             width: Spring::default(),
             wave: Wave::default(),
             seconds: 0,
-            has_words: false,
             words_width: 0.,
             words_cut: 0,
             slide: Spring::default(),
@@ -185,7 +192,6 @@ impl PillView {
         if phase.is_busy() && !self.phase.is_busy() {
             self.wave = Wave::default();
             self.seconds = 0;
-            self.has_words = false;
             self.words_width = 0.;
             self.slide.jump(0.);
         }
@@ -194,7 +200,7 @@ impl PillView {
             Phase::Finishing => Some(self.wake_after(RUN_OUT, cx)),
             _ => None,
         };
-        self.leaving = phase == Phase::Idle;
+        self.leaving = !look::shows(&phase);
         self.phase = phase;
         cx.notify();
     }
@@ -216,18 +222,18 @@ impl PillView {
     }
 
     /// What should be seen now.
-    fn wanted(&mut self, cx: &App) -> Option<Look> {
+    fn wanted(&self, cx: &App) -> Option<Look> {
         let passed = self.since.elapsed();
         match &self.phase {
-            Phase::Idle => self.look.clone(), // It fades out as it is.
+            _ if self.leaving => self.look.clone(), // It fades out as it is.
             Phase::Opening if self.look.is_none() && passed < PATIENCE => None,
             Phase::Opening => Some(Look::Ready),
             Phase::Listening { .. } => {
+                // Words that land at the cursor are not repeated here: the sound and the time are enough.
+                // Words that wait (no text field, typing off, another app in front) are shown as they come.
                 let state = state::state(cx).read(cx);
-                // Once the words are there the pill keeps its size.
-                self.has_words = !state.typing_live
-                    && (self.has_words || !(state.settled.is_empty() && state.guess.is_empty()));
-                Some(Look::Listening { words: self.has_words })
+                let words = !state.typing_live && !(state.settled.is_empty() && state.guess.is_empty());
+                Some(Look::Listening { words })
             }
             Phase::Finishing if passed < RUN_OUT && matches!(self.look, Some(Look::Listening { .. })) => self.look.clone(),
             Phase::Finishing => Some(Look::Working),
@@ -291,11 +297,19 @@ impl PillView {
         self.leaving || self.shown < 1. || self.swap < 1. || self.width.moving() || self.slide.moving() || alive
     }
 
+    /// Whether a point, from the middle of the window with y up, is on the button of the message.
+    fn button_at(&self, (x, y): (f64, f64), window: &Window) -> bool {
+        let Some(Look::Message(Message { button: Some(button), .. })) = &self.look else { return false };
+        let right = self.width.at / 2. - SIDE + BUTTON_OUT;
+        let left = right - button_width(*button, window);
+        (left as f64..=right as f64).contains(&x) && y.abs() <= BUTTON_HEIGHT as f64 / 2.
+    }
+
     fn natural_width(&self, look: &Look, window: &Window) -> f32 {
         let inside = match look {
             Look::Ready => wave::dots_width(11),
             Look::Listening { words } => {
-                let time = text_width(&look::clock(self.seconds), system(MEDIUM), TEXT, window);
+                let time = text_width(&look::clock(self.seconds), system(MEDIUM), CLOCK, window);
                 DOT + BETWEEN + if *words { WORDS } else { wave::WIDTH } + BETWEEN + time
             }
             Look::Working => {
@@ -303,9 +317,7 @@ impl PillView {
             }
             Look::Message(message) => {
                 let text = text_width(&message.text, system(gpui::FontWeight::NORMAL), TEXT, window);
-                let button = message.button.map_or(0., |button| {
-                    BETWEEN + 24. + text_width(button.label(), system(MEDIUM), TEXT, window) - 10.
-                });
+                let button = message.button.map_or(0., |button| BETWEEN + button_width(button, window) - BUTTON_OUT);
                 ICON + BETWEEN + text + button
             }
         };
@@ -327,7 +339,12 @@ impl PillView {
                 row.child(div().flex_none().size(px(DOT)).rounded_full().bg(dot))
                     .child(middle)
                     .child(
-                        div().flex_none().font(system(MEDIUM)).text_color(rgb(0xcfd3d6)).child(look::clock(self.seconds)),
+                        div()
+                            .flex_none()
+                            .font(system(MEDIUM))
+                            .text_size(px(CLOCK))
+                            .text_color(rgb(0xcfd3d6))
+                            .child(look::clock(self.seconds)),
                     )
                     .into_any_element()
             }
@@ -345,9 +362,9 @@ impl PillView {
             div()
                 .id("pill-button")
                 .flex_none()
-                .h(px(28.))
+                .h(px(BUTTON_HEIGHT))
                 .px(px(12.))
-                .mr(px(-10.))
+                .mr(px(-BUTTON_OUT))
                 .flex()
                 .items_center()
                 .rounded_full()
@@ -377,7 +394,7 @@ impl PillView {
         let text: SharedString = format!("{settled}{guess}").into();
         let run = |len, color| TextRun {
             len,
-            font: font(crate::theme::FONT),
+            font: system(gpui::FontWeight::NORMAL),
             color,
             background_color: None,
             underline: None,
@@ -387,7 +404,7 @@ impl PillView {
             .into_iter()
             .filter(|run| run.len > 0)
             .collect();
-        let line = window.text_system().shape_line(text, px(WORD_TEXT), &runs, None);
+        let line = window.text_system().shape_line(text, px(TEXT), &runs, None);
         let width = f32::from(line.width());
 
         let room = WORDS - CARET - 3.;
@@ -515,8 +532,9 @@ impl Pill {
             is_resizable: false,
             is_minimizable: false,
             window_background: WindowBackgroundAppearance::Transparent,
-            // GPUI slows inactive windows to 30 fps, and this window is never active.
-            inactive_frame_interval: Some(Duration::from_secs_f64(1. / 60.)),
+            // GPUI slows inactive windows to 30 fps, and this window is never active. Without a limit it
+            // follows the display, so 120 fps on ProMotion.
+            inactive_frame_interval: None,
             ..Default::default()
         };
         let opening = cx.open_window(options, |_, cx| cx.new(PillView::new));
@@ -546,7 +564,7 @@ impl Pill {
                 })?;
             }
         }
-        let wanted = *phase != Phase::Idle;
+        let wanted = look::shows(phase);
         if wanted == self.shown {
             return Ok(());
         }
@@ -555,7 +573,7 @@ impl Pill {
     }
 
     /// The window is larger than the pill. A window that takes clicks takes them everywhere, so it does
-    /// so only while the pointer is over the pill itself.
+    /// so only while the pointer is over the button: a click anywhere else goes to what is below.
     fn watch_pointer(&self, cx: &mut App) -> Task<()> {
         let pill = self.window;
         cx.spawn(async move |cx| {
@@ -563,7 +581,7 @@ impl Pill {
                 let there = cx.update(|cx| {
                     pill.update(cx, |view, window, _| {
                         if let Some(native) = mac::ns_window(window) {
-                            let over = mac::pointer_in_middle(&native, view.width.at as f64, PILL_HEIGHT as f64);
+                            let over = view.button_at(mac::pointer_from_middle(&native), window);
                             mac::let_clicks_through(&native, !over);
                         }
                     })

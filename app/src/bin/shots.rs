@@ -211,15 +211,20 @@ fn pills(studio: &mut Studio) {
     let since = Instant::now();
     let long = "So the first thing I want to say is that the new release is ready, and everybody on the team can try it ";
     studio.pill(Phase::Opening, "", "", "pill-opening");
-    studio.pill(Phase::Listening { since }, "", "", "pill-listening");
+    // The words land at the cursor: the pill shows only the sound and the time.
+    studio.set(|state| state.typing_live = true);
+    studio.pill(Phase::Listening { since }, "Hello, what are you doing? Are you ", "fine", "pill-listening");
+    studio.pill(Phase::Finishing, "Hello, what are you doing? Are you fine?", "", "pill-finishing");
+    // They cannot be typed live, so the pill shows them.
+    studio.set(|state| state.typing_live = false);
     studio.pill(Phase::Listening { since }, "Hello, what are you doing? Are you ", "fine", "pill-words");
     studio.pill(Phase::Listening { since }, long, "today", "pill-words-long");
-    studio.pill(Phase::Finishing, "Hello, what are you doing? Are you fine?", "", "pill-finishing");
+    // Typed and cancelled leave without a word, so these two are empty.
     for (outcome, name) in [
-        (Outcome::Typed { words: 8, app: Some("Messages".into()) }, "pill-done"),
+        (Outcome::Typed { words: 8, app: Some("Messages".into()) }, "pill-typed"),
+        (Outcome::Cancelled, "pill-cancelled"),
         (Outcome::Copied { words: 8 }, "pill-copied"),
         (Outcome::Nothing, "pill-nothing"),
-        (Outcome::Cancelled, "pill-cancelled"),
     ] {
         studio.pill(Phase::Done(outcome), "", "", name);
     }

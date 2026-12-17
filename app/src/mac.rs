@@ -63,11 +63,10 @@ pub fn let_clicks_through(window: &NSWindow, through: bool) {
     }
 }
 
-/// Whether the pointer is in the area of this size in the middle of the window.
-pub fn pointer_in_middle(window: &NSWindow, width: f64, height: f64) -> bool {
+/// Where the pointer is, in points from the middle of the window, right and up.
+pub fn pointer_from_middle(window: &NSWindow) -> (f64, f64) {
     let (frame, pointer) = (window.frame(), NSEvent::mouseLocation());
-    let middle = NSPoint::new(frame.origin.x + frame.size.width / 2., frame.origin.y + frame.size.height / 2.);
-    (pointer.x - middle.x).abs() <= width / 2. && (pointer.y - middle.y).abs() <= height / 2.
+    (pointer.x - frame.origin.x - frame.size.width / 2., pointer.y - frame.origin.y - frame.size.height / 2.)
 }
 
 /// The user asked macOS for less movement. GPUI does not look at this setting by itself.

@@ -32,6 +32,7 @@ pub struct Message {
 pub enum Button {
     ChooseMicrophone,
     GetModel,
+    ChooseModel,
     AllowMicrophone,
     AllowTyping,
 }
@@ -41,6 +42,7 @@ impl Button {
         match self {
             Button::ChooseMicrophone => "Choose one",
             Button::GetModel => "Get a model",
+            Button::ChooseModel => "Choose another",
             Button::AllowMicrophone | Button::AllowTyping => "Allow",
         }
     }
@@ -48,7 +50,7 @@ impl Button {
     pub fn press(self, cx: &mut App) {
         match self {
             Button::ChooseMicrophone => open(Section::Settings, cx),
-            Button::GetModel => open(Section::Models, cx),
+            Button::GetModel | Button::ChooseModel => open(Section::Models, cx),
             Button::AllowMicrophone => state::act(Command::AllowMicrophone, cx),
             Button::AllowTyping => state::act(Command::AllowAccessibility, cx),
         }
@@ -74,55 +76,31 @@ fn open(section: Section, cx: &mut App) {
     .detach();
 }
 
-/// The message for a phase that has one.
+/// Whether the pill is on screen in this phase. Typed or cancelled words need no word from it: it just leaves.
+pub fn shows(phase: &Phase) -> bool {
+    !matches!(phase, Phase::Idle | Phase::Done(Outcome::Typed { .. } | Outcome::Cancelled))
+}
+
+/// The message for a phase that has one. Each says the cause in at most 40 characters, and offers the
+/// one button that fixes it.
 pub fn message(phase: &Phase) -> Option<Message> {
     let (icon, bad, text, button) = match phase {
-        Phase::Done(outcome) => {
-            let (icon, text) = match outcome {
-                Outcome::Typed { words, app } => (Icon::Check, typed(*words, app.as_deref())),
-                Outcome::Copied { .. } => (Icon::Copy, "Copied. Press ⌘V".into()),
-                Outcome::Nothing => (Icon::Ear, "Nothing heard".into()),
-                Outcome::Cancelled => (Icon::Close, "Cancelled".into()),
-            };
-            (icon, false, text, None)
-        }
+        Phase::Done(Outcome::Copied { .. }) => (Icon::Copy, false, "Copied. Press ⌘V", None),
+        Phase::Done(Outcome::Nothing) => (Icon::Ear, false, "Nothing heard", None),
         Phase::Problem(problem) => match problem {
-            Problem::NoModel => (Icon::Models, false, "No model yet".into(), Some(Button::GetModel)),
-            Problem::NoMicrophone => (Icon::MicOff, true, "No microphone".into(), Some(Button::ChooseMicrophone)),
+            Problem::NoModel => (Icon::Models, false, "No model yet", Some(Button::GetModel)),
+            Problem::NoMicrophone => (Icon::MicOff, true, "No microphone", Some(Button::ChooseMicrophone)),
             Problem::MicrophoneNotAllowed => {
-                (Icon::MicOff, true, "The microphone is not allowed".into(), Some(Button::AllowMicrophone))
+                (Icon::MicOff, true, "The microphone is not allowed", Some(Button::AllowMicrophone))
             }
-            Problem::AccessibilityNotAllowed => {
-                (Icon::Type, true, "Typing is not allowed".into(), Some(Button::AllowTyping))
-            }
-            Problem::Password => (Icon::Type, false, "Password field, nothing was typed".into(), None),
-            Problem::Other(text) => (Icon::Close, true, one_line(text), None),
+            Problem::AccessibilityNotAllowed => (Icon::Type, true, "Typing is not allowed", Some(Button::AllowTyping)),
+            Problem::Password => (Icon::Type, false, "Password field, nothing was typed", None),
+            // Only the speech engine reports these. The long reason is in the log.
+            Problem::Other(_) => (Icon::Models, true, "The model did not load", Some(Button::ChooseModel)),
         },
         _ => return None,
     };
     Some(Message { icon, bad, text: text.into(), button })
-}
-
-fn typed(words: usize, app: Option<&str>) -> String {
-    let words = if words == 1 { "1 word".into() } else { format!("{words} words") };
-    match app {
-        Some(app) => format!("{words} in {}", shorten(app, 28)),
-        None => format!("{words} typed"),
-    }
-}
-
-/// GPUI shapes one line at a time and does not accept line breaks in it.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn shorten(text: &str, most: usize) -> String {
-    let text = one_line(text);
-    if text.chars().count() <= most {
-        return text;
-    }
-    let start: String = text.chars().take(most - 1).collect();
-    format!("{}…", start.trim_end())
 }
 
 pub fn clock(seconds: u64) -> String {
@@ -145,18 +123,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn says_what_happened() {
-        let text = |phase: Phase| message(&phase).map(|message| message.text.to_string());
-        assert_eq!(text(Phase::Done(Outcome::Typed { words: 1, app: Some("Messages".into()) })).unwrap(), "1 word in Messages");
-        assert_eq!(text(Phase::Done(Outcome::Typed { words: 12, app: None })).unwrap(), "12 words typed");
-        assert_eq!(text(Phase::Problem(Problem::Other("a\nb\r\n c".into()))).unwrap(), "a b c");
-        assert_eq!(text(Phase::Finishing), None);
+    fn typed_and_cancelled_leave_without_a_word() {
+        for outcome in [Outcome::Typed { words: 8, app: Some("Messages".into()) }, Outcome::Cancelled] {
+            let phase = Phase::Done(outcome);
+            assert!(!shows(&phase) && message(&phase).is_none());
+        }
+        assert!(!shows(&Phase::Idle) && shows(&Phase::Opening) && shows(&Phase::Done(Outcome::Nothing)));
+        assert_eq!(message(&Phase::Finishing), None);
     }
 
     #[test]
-    fn long_names_are_cut_between_letters() {
-        assert_eq!(shorten("Übergrößenträger Übergrößenträger", 10), "Übergröße…");
-        assert_eq!(shorten("Notes", 10), "Notes");
+    fn problems_are_short_with_at_most_one_button() {
+        let long = "The speech model could not be loaded. Choose another one under Models.".to_string();
+        for problem in [
+            Problem::NoModel,
+            Problem::NoMicrophone,
+            Problem::MicrophoneNotAllowed,
+            Problem::AccessibilityNotAllowed,
+            Problem::Password,
+            Problem::Other(long),
+        ] {
+            let message = message(&Phase::Problem(problem)).unwrap();
+            assert!(message.text.chars().count() <= 40, "{}", message.text);
+        }
     }
 
     #[test]
