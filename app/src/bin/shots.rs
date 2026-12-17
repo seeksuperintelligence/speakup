@@ -189,6 +189,7 @@ fn main() {
     std::fs::create_dir_all(&folder).expect("could not make the folder");
     let mut studio = Studio::new(folder, filter, scale);
     frame::draw(&mut studio);
+    frame::gallery(&mut studio);
     models::draw(&mut studio);
 
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {

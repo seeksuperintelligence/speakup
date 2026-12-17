@@ -53,3 +53,63 @@ pub fn draw(studio: &mut Studio) {
         studio.shot(wide.into(), &name("wide"));
     }
 }
+
+/// The helpers the pages are built from, on one page, to check them against the design.
+struct Gallery;
+
+impl gpui::Render for Gallery {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _, div};
+        use speakup::{
+            assets::Icon,
+            pages::{group, icon_button, page, setting},
+            theme::{ActiveTheme as _, FONT, u},
+            widgets::{Choice, Popup, Toggle, progress_ring},
+        };
+        let theme = *cx.theme();
+        let keep = ["Last 10", "Last 50", "Last 200", "Everything"].map(|name| Choice::new(name, "")).to_vec();
+        let keep = keep.into_iter().chain([Choice::new("Delete everything", "").apart()]).collect();
+        div().size_full().bg(theme.bg).font_family(FONT).text_color(theme.text).text_size(u(15.)).line_height(u(20.)).child(
+            page(
+                "gallery",
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(group("Speech model", cx))
+                    .child(setting("Type while I speak", Toggle::new("live", "Type while I speak", true)))
+                    .child(setting("Keep history", Popup::new("keep", "Keep history", keep, 3).quiet().align_right()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(u(12.))
+                            .child(icon_button("open", Icon::ArrowOut, 14., "Open on Hugging Face", cx))
+                            .child(progress_ring(0.43, 30., theme.accent, theme.fill_hover).child(speakup::assets::icon(Icon::Pause, 14.).text_color(theme.text)))
+                            .child(progress_ring(1., 30., theme.text_3, theme.fill_hover)),
+                    ),
+            ),
+        )
+    }
+}
+
+pub fn gallery(studio: &mut Studio) {
+    if !studio.filter.is_empty() && !studio.filter.contains("gallery") {
+        return;
+    }
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        let window = studio
+            .cx
+            .open_window(gpui::size(px(DEFAULT_SIZE.0), px(300.)), |_, cx| gpui::AppContext::new(cx, |_| Gallery))
+            .expect("could not open a headless window");
+        let any: AnyWindowHandle = window.into();
+        studio.cx.simulate_window_scale_factor_change(any, studio.scale);
+        studio.cx.update(|cx| {
+            cx.set_global(theme);
+            cx.refresh_windows();
+        });
+        studio.settle();
+        studio.shot(any, &format!("gallery-{look}"));
+        studio.click(any, point(px(600.), px(24. + 20. + 48. + 24.)));
+        studio.shot(any, &format!("gallery-{look}-keep"));
+    }
+}
