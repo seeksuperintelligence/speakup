@@ -183,6 +183,12 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
     ]);
 }
 
+/// A rehearsal that types into a test window in the background (`SPEAKUP_TARGET`): it shows nothing on
+/// the user's screen and leaves their keys alone.
+pub fn unseen() -> bool {
+    cfg!(feature = "rehearsal") && std::env::var_os("SPEAKUP_TARGET").is_some()
+}
+
 /// Starts a dictation, or ends the one that is running.
 pub fn toggle(cx: &mut App) {
     let busy = state::state(cx).read(cx).phase.is_busy();
@@ -253,12 +259,14 @@ impl Shell {
         })
         .detach();
 
-        let pill = Pill::create(cx);
-        cx.spawn(async move |this, cx| {
-            let pill = pill.await?;
-            this.update(cx, |this, _| this.pill = Some(pill))
-        })
-        .detach_and_log_err(cx);
+        if !unseen() {
+            let pill = Pill::create(cx);
+            cx.spawn(async move |this, cx| {
+                let pill = pill.await?;
+                this.update(cx, |this, _| this.pill = Some(pill))
+            })
+            .detach_and_log_err(cx);
+        }
 
         // A dictation that is running when the app quits is kept.
         cx.on_app_quit(|_, cx| {
@@ -267,7 +275,9 @@ impl Shell {
         })
         .detach();
 
-        self.open_main(true, cx);
+        if !unseen() {
+            self.open_main(true, cx);
+        }
     }
 
     /// Shows the main window: the one that is open, or a new one.

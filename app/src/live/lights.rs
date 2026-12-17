@@ -22,6 +22,9 @@ pub(super) struct Lights {
 
 impl Lights {
     pub(super) fn word(&self, word: Rect, caret: Rect) {
+        // Positions only, never the words, so a rehearsal can be checked against the test window.
+        #[cfg(feature = "rehearsal")]
+        log::info!("lit {:.1} {:.1} {:.1} {:.1} caret {:.1} {:.1} {:.1} {:.1}", word.x, word.y, word.w, word.h, caret.x, caret.y, caret.w, caret.h);
         self.waiting.borrow_mut().push(Light::Word { word, caret });
     }
 

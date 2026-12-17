@@ -111,6 +111,8 @@ impl Live {
                 }
             }
             KeyEvent::Escape => self.cancel(state),
+            // The user's own keys and clicks go to their own apps, not to a rehearsal's test window.
+            KeyEvent::UserTyped | KeyEvent::UserClicked if crate::app::unseen() => {}
             KeyEvent::UserTyped => self.takes.iter().filter_map(|take| take.typist.as_ref()).for_each(Typist::user_is_typing),
             KeyEvent::UserClicked => self.takes.iter().filter_map(|take| take.typist.as_ref()).for_each(Typist::user_clicked),
             KeyEvent::Held(held) => state.recorder = Recorder::Waiting { held },
@@ -341,8 +343,11 @@ impl Live {
                 return self.lights.clear();
             }
             // The lights would stay over another app's window.
-            TypistEvent::Paused { .. } => self.lights.clear(),
-            TypistEvent::Resumed => {}
+            TypistEvent::Paused { ref app } => {
+                log::info!("typing waits, {app:?} has the keyboard");
+                self.lights.clear();
+            }
+            TypistEvent::Resumed => log::info!("typing goes on"),
         }
         // While another app is in front the words wait, and the pill shows them instead.
         if self.is_newest(id) {
