@@ -1,16 +1,14 @@
-//! The Microphone row. A click opens every input in place below it, each with a small live level.
+//! The Microphone group: every input as a row, with a live level at its right while the page is seen.
 
-use super::{reveal, value};
 use crate::{
-    assets::Icon,
-    pages::setting,
+    pages::{group, setting},
     state::{self, Command, Permission},
-    theme::{ActiveTheme, Theme, u},
+    theme::{ActiveTheme, BOX_RADIUS, ROW, Theme, u},
     widgets::{focus_ring, tip},
 };
 use gpui::{
-    App, Context, Div, ElementId, IntoElement, Render, Role, ScrollHandle, SharedString, Stateful, Subscription, Task, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Div, ElementId, IntoElement, Render, Role, SharedString, Stateful, Subscription, Task, Window, div,
+    prelude::*, relative,
 };
 use speakup_core::{Connection, Mic, MicChoice};
 use std::{collections::HashMap, time::Duration};
@@ -31,11 +29,7 @@ pub fn watched(mic: &Mic, choice: &MicChoice, mics: &[Mic]) -> bool {
 }
 
 pub struct MicList {
-    open: bool,
-    /// Just opened: the page scrolls to show it.
-    reveal: bool,
-    scroll: ScrollHandle,
-    /// The page is drawn, so the list can be seen when it is open.
+    /// The page is drawn, so the list can be seen.
     on_screen: bool,
     /// The level of each input as last drawn.
     heard: HashMap<String, f32>,
@@ -53,11 +47,8 @@ struct Drawn {
 }
 
 impl MicList {
-    pub fn new(scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            open: false,
-            reveal: false,
-            scroll,
             on_screen: false,
             heard: HashMap::new(),
             watching: false,
@@ -79,20 +70,12 @@ impl MicList {
         }
     }
 
-    pub(super) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open = !self.open;
-        self.reveal = self.open;
-        self.follow(window.is_window_active(), cx);
-        cx.notify();
-    }
-
     /// Opens the microphones while somebody looks at the list, and only then.
     fn follow(&mut self, active: bool, cx: &mut Context<Self>) {
         let state = state::state(cx);
         let state = state.read(cx);
         // Watching would make macOS ask for the microphone, and nobody pressed a button for that.
-        let wanted = self.open
-            && self.on_screen
+        let wanted = self.on_screen
             && active
             && state.allowed.microphone == Permission::Granted
             && !state.mics.is_empty();
@@ -133,8 +116,11 @@ impl MicList {
         }
     }
 
-    fn line(&self, id: impl Into<ElementId>, on: bool, name: SharedString, choice: MicChoice, cx: &App) -> Stateful<Div> {
+    /// One input: radio, name and kind, 48 high like every row of a box. The first and last row round
+    /// their hover to the box's corners.
+    fn line(&self, id: impl Into<ElementId>, on: bool, name: SharedString, choice: MicChoice, (first, last): (bool, bool), cx: &App) -> Stateful<Div> {
         let theme = *cx.theme();
+        let corner = u(BOX_RADIUS - 1.);
         div()
             .id(id)
             .role(Role::RadioButton)
@@ -143,19 +129,18 @@ impl MicList {
             .tab_index(0)
             .flex()
             .items_center()
-            .gap(u(10.))
-            .h(u(34.))
-            // The radio stands 2 in from the column's edge, the background of a line reaches past it.
-            .mx(u(-8.))
-            .pl(u(10.))
-            .pr(u(8.))
-            .rounded(u(6.))
+            .gap(u(12.))
+            .h(u(ROW))
+            .pl(u(16.))
+            .pr(u(14.))
+            .when(first, |el| el.rounded_t(corner))
+            .when(last, |el| el.rounded_b(corner))
             .cursor_pointer()
-            .hover(move |style| style.bg(theme.fill_2))
-            .active(move |style| style.bg(theme.fill))
+            .hover(move |style| style.bg(theme.fill_2.opacity(0.6)))
+            .active(move |style| style.bg(theme.fill_2))
             .focus_visible(focus_ring(&theme))
             .child(radio(on, &theme))
-            .child(div().min_w_0().truncate().text_color(theme.text).child(name))
+            .child(div().flex_shrink_0().max_w(relative(0.6)).truncate().text_color(theme.text).child(name))
             .on_click(move |_, _, cx| state::change(cx, |s| s.mic = choice.clone()))
     }
 }
@@ -163,37 +148,39 @@ impl MicList {
 /// Rounded to what can be seen. The hiss of an empty room then counts as silence, and silence costs no
 /// drawing at all.
 fn step(level: f32) -> f32 {
-    const STEPS: f32 = 28.;
+    const STEPS: f32 = DOTS as f32;
     let level = (level.clamp(0., 1.) * STEPS).round() / STEPS;
     // Turned around so that "not a number" is silence too.
     if level > 0.05 { level } else { 0. }
 }
 
+/// 18 round: a 1.5 ring at rest, blue with a white middle when chosen.
 fn radio(on: bool, theme: &Theme) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(u(16.))
-        .rounded_full()
-        .map(|el| match on {
-            true => el.bg(theme.accent_fill).child(div().size(u(6.)).rounded_full().bg(theme.on_accent)),
-            false => el.border_1().border_color(theme.text_3),
-        })
+    let mut el = div().flex().flex_none().items_center().justify_center().size(u(18.)).rounded_full();
+    if on {
+        return el.bg(theme.accent_fill).child(div().size(u(7.)).rounded_full().bg(theme.on_accent));
+    }
+    // In rems, so that the ring grows with the zoom like everything else.
+    let ring = Some(gpui::AbsoluteLength::from(u(1.5)));
+    el.style().border_widths = gpui::EdgesRefinement { top: ring, right: ring, bottom: ring, left: ring };
+    el.border_color(theme.track.opacity(1.6))
 }
 
-/// A short bar that fills with the sound: blue for the input in use, grey for the others.
-fn meter(level: f32, used: bool, theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .w(u(28.))
-        .h(u(4.))
-        .rounded_full()
-        .bg(theme.fill_hover)
-        .when(level > 0., |el| {
-            el.child(div().h_full().rounded_full().bg(if used { theme.accent } else { theme.text_3 }).w(u(28. * level)))
-        })
+/// How many dots a level has.
+const DOTS: usize = 14;
+
+/// A row of small dots that light up blue from the left with the sound, and grow a little, unevenly,
+/// like a waveform.
+fn meter(level: f32, theme: &Theme) -> Div {
+    let lit = (level * DOTS as f32).round() as usize;
+    div().flex().flex_none().items_center().gap(u(3.)).h(u(16.)).children((0..DOTS).map(|ix| {
+        let on = ix < lit;
+        div()
+            .w(u(3.))
+            .h(u(if on { 6. + (ix * 5 % 9) as f32 } else { 3. }))
+            .rounded(u(2.))
+            .bg(if on { theme.accent } else { theme.track })
+    }))
 }
 
 /// The same device, even when macOS gave it another name since it was chosen.
@@ -204,7 +191,6 @@ fn chosen(choice: &MicChoice, mic: &Mic) -> bool {
 impl Render for MicList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
-        let reveal = std::mem::take(&mut self.reveal).then(|| reveal(self.scroll.clone()));
         window.use_keyed_state("drawn", cx, {
             let list = this.downgrade();
             move |window, cx| {
@@ -232,78 +218,52 @@ impl Render for MicList {
         let (mics, choice) = (&state.mics, &state.settings.mic);
         let in_use = choice.resolve(mics);
         let granted = state.allowed.microphone == Permission::Granted;
-        let quiet = |text: SharedString| div().flex_none().text_color(theme.text_3).child(text);
-        let default = mics.iter().find(|mic| mic.is_default);
-        let name: SharedString = match choice {
-            MicChoice::SameAsMac => default.map_or("Same as the Mac".into(), |mic| mic.name.clone().into()),
-            MicChoice::Device { name, .. } => name.clone().into(),
+        let quiet = |text: SharedString| {
+            div().flex_shrink_1().min_w_0().truncate().text_size(u(13.)).text_color(theme.text_quiet).child(text)
         };
-        let name = if mics.is_empty() { "None".into() } else { name };
-        let row = setting(
-            "Microphone",
-            div()
-                .id("microphone")
-                .role(Role::Button)
-                .aria_label(SharedString::from(format!("Microphone, {name}")))
-                .aria_expanded(self.open)
-                .tab_index(0)
-                .flex()
-                .min_w_0()
-                .rounded(u(6.))
-                .cursor_pointer()
-                .focus_visible(focus_ring(&theme))
-                .child(value(name, Icon::ChevronDown, cx))
-                .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
-        );
-        if !self.open {
-            return div().child(row);
-        }
-
+        let default = mics.iter().find(|mic| mic.is_default);
         let level = |mic: &Mic| {
             let used = in_use.is_some_and(|m| m.uid == mic.uid);
             // The one in use is open anyway, whatever kind it is.
             let shown = granted && (used || shows_level(mic, choice));
-            shown.then(|| meter(self.heard.get(&mic.uid).copied().unwrap_or(0.), used, &theme))
+            shown.then(|| meter(self.heard.get(&mic.uid).copied().unwrap_or(0.), &theme))
         };
-        let same = self
-            .line("same", *choice == MicChoice::SameAsMac, "Same as the Mac".into(), MicChoice::SameAsMac, cx)
-            .children(default.map(|mic| quiet(mic.name.clone().into()).flex_shrink_1().min_w_0().truncate()))
-            .child(div().flex_1())
-            .children(default.and_then(level));
 
         // The chosen one is away. It stays chosen, and comes back by itself.
         let away = match choice {
-            MicChoice::Device { name, .. } if choice.is_away(mics) => {
-                Some(self.line("away", true, name.clone().into(), choice.clone(), cx).child(quiet("Not connected".into())))
-            }
+            MicChoice::Device { name, .. } if choice.is_away(mics) => Some((name.clone(), choice.clone())),
             _ => None,
         };
+        let count = if mics.is_empty() { 1 } else { 1 + away.is_some() as usize + mics.len() };
+        let ends = |ix: usize| (ix == 0, ix + 1 == count);
 
-        let lines = mics.iter().enumerate().map(|(ix, mic)| {
-            let device = MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() };
-            self.line(("mic", ix), chosen(choice, mic), mic.name.clone().into(), device, cx)
-                .child(quiet(mic.connection.label().into()))
-                .child(div().flex_1())
-                .children(level(mic))
-                .when(granted && !shows_level(mic, choice) && !in_use.is_some_and(|m| m.uid == mic.uid), |el| el.tooltip(tip("Choose it to see the level", None)))
-        });
-
-        div().child(row).child(
-            div()
-                .id("microphones")
-                .relative()
-                .children(reveal)
-                .role(Role::RadioGroup)
-                .aria_label("Microphone")
-                .flex()
-                .flex_col()
-                .pb(u(7.))
-                .text_size(u(14.))
-                .when(mics.is_empty(), |el| el.child(quiet("No microphone found".into()).h(u(34.)).flex().items_center()))
-                .when(!mics.is_empty(), |el| el.child(same))
-                .children(away)
-                .children(lines),
-        )
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(count);
+        if mics.is_empty() {
+            rows.push(setting("No microphone found", div()).text_color(theme.text_quiet).into_any_element());
+        } else {
+            rows.push(
+                self.line("same", *choice == MicChoice::SameAsMac, "Same as the Mac".into(), MicChoice::SameAsMac, ends(0), cx)
+                    .children(default.map(|mic| quiet(mic.name.clone().into())))
+                    .child(div().flex_1())
+                    .children(default.and_then(level))
+                    .into_any_element(),
+            );
+            if let Some((name, away)) = away {
+                rows.push(self.line("away", true, name.into(), away, ends(1), cx).child(quiet("Not connected".into())).into_any_element());
+            }
+            let first = rows.len();
+            rows.extend(mics.iter().enumerate().map(|(ix, mic)| {
+                let device = MicChoice::Device { uid: mic.uid.clone(), name: mic.name.clone() };
+                let hidden = granted && !shows_level(mic, choice) && !in_use.is_some_and(|m| m.uid == mic.uid);
+                self.line(("mic", ix), chosen(choice, mic), mic.name.clone().into(), device, ends(first + ix), cx)
+                    .child(quiet(mic.connection.label().into()))
+                    .child(div().flex_1())
+                    .children(level(mic))
+                    .when(hidden, |el| el.tooltip(tip("Choose it to see the level", None)))
+                    .into_any_element()
+            }));
+        }
+        div().id("microphones").role(Role::RadioGroup).aria_label("Microphone").child(group("Microphone", rows, cx))
     }
 }
 

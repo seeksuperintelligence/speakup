@@ -1,26 +1,18 @@
-//! "My words": names that must be spelled right, and what to write for something that was said. The row
-//! shows how many there are, and opens the editor in place below it.
+//! "My words": names that must be spelled right, as chips with a field to add more, and what to write for
+//! something that was said, one pair per row.
 
-use super::{reveal, value};
 use crate::{
     assets::Icon,
-    pages::setting,
+    pages::group,
     state,
     text_input::{Changed, TextInput},
-    theme::{ActiveTheme, RADIUS, u},
-    widgets::{Button, ButtonKind, focus_ring},
+    theme::{ActiveTheme, BUTTON, RADIUS, ROW, u},
+    widgets::{Button, ButtonKind},
 };
-use gpui::{App, Context, Div, Entity, Focusable, IntoElement, Render, Role, ScrollHandle, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{AnyElement, App, Context, Div, Entity, Focusable, IntoElement, Render, Subscription, Window, div, prelude::*};
 use speakup_core::{Replacement, Settings};
 
-/// A line with a text field in it.
-const LINE: f32 = 40.;
-
 pub struct WordsEditor {
-    open: bool,
-    /// Just opened: the page scrolls to show it.
-    reveal: bool,
-    scroll: ScrollHandle,
     word: Entity<TextInput>,
     said: Entity<TextInput>,
     write: Entity<TextInput>,
@@ -28,7 +20,7 @@ pub struct WordsEditor {
 }
 
 impl WordsEditor {
-    pub fn new(scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let word = cx.new(|cx| TextInput::new("Add a name or a term", window, cx));
         let said = cx.new(|cx| TextInput::new("my email", window, cx));
         let write = cx.new(|cx| TextInput::new("me@example.com", window, cx));
@@ -39,7 +31,7 @@ impl WordsEditor {
             cx.subscribe(&write, |_, _, _: &Changed, cx| cx.notify()),
             cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
         ];
-        Self { open: false, reveal: false, scroll, word, said, write, _subs }
+        Self { word, said, write, _subs }
     }
 
     fn add_word(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -90,7 +82,7 @@ fn add_pair(settings: &mut Settings, said: String, write: String) {
     }
 }
 
-/// The box around a text field.
+/// The box around a text field, like the search field of History.
 fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
     let theme = *cx.theme();
     let focused = input.read(cx).is_focused(window);
@@ -99,76 +91,79 @@ fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
         .flex_1()
         .min_w_0()
         .items_center()
-        .h(u(30.))
+        .h(u(BUTTON))
         .px(u(10.))
         .rounded(u(RADIUS))
         .border_1()
-        .border_color(if focused { theme.accent } else { theme.fill_2.opacity(0.) })
+        .border_color(if focused { theme.accent } else { theme.surface_border })
         .bg(theme.fill_2)
+        .text_size(u(14.))
         .child(input.clone())
+}
+
+/// A row of the box: 48 high at least, 16 in on the left and 14 on the right like a setting.
+fn row() -> Div {
+    div().flex().items_center().gap(u(8.)).min_h(u(ROW)).pl(u(16.)).pr(u(14.))
 }
 
 impl Render for WordsEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let settings = state::state(cx).read(cx).settings.clone();
-        let quiet = |text: &'static str| div().flex_none().text_color(theme.text_3).child(text);
+        let quiet = |text: &'static str| div().flex_none().text_color(theme.text_quiet).child(text);
         let adding_word = !self.word.read(cx).text().trim().is_empty();
         let adding_pair = !self.said.read(cx).text().is_empty() || !self.write.read(cx).text().is_empty();
-        let line = || div().flex().items_center().gap(u(8.)).min_h(u(LINE));
-        let count = settings.words.len() + settings.replacements.len();
-        let count: SharedString = if count == 0 { "None".into() } else { count.to_string().into() };
-        let row = setting(
-            "My words",
-            div()
-                .id("my-words")
-                .role(Role::Button)
-                .aria_label(SharedString::from(format!("My words, {count}")))
-                .aria_expanded(self.open)
-                .tab_index(0)
-                .flex()
-                .rounded(u(6.))
-                .cursor_pointer()
-                .focus_visible(focus_ring(&theme))
-                .child(value(count, if self.open { Icon::ChevronDown } else { Icon::ChevronRight }, cx))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open = !this.open;
-                    this.reveal = this.open;
-                    if this.open {
-                        let focus = this.word.focus_handle(cx);
-                        window.focus(&focus, cx);
-                    }
-                    cx.notify();
-                })),
-        );
-        if !self.open {
-            return div().child(row);
-        }
 
-        let words = settings.words.iter().enumerate().map(|(ix, word)| {
+        let chips = settings.words.iter().enumerate().map(|(ix, word)| {
             let gone = word.clone();
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .max_w_full()
-                .h(u(28.))
-                .pl(u(10.))
-                .rounded(u(8.))
-                .bg(theme.fill_2)
+                .h(u(BUTTON))
+                .pl(u(12.))
+                .rounded(u(RADIUS))
+                .bg(theme.fill)
+                .border_1()
+                .border_color(theme.surface_border)
+                .text_size(u(14.))
                 .child(div().min_w_0().truncate().child(word.clone()))
                 .child(
                     Button::new(("remove-word", ix))
                         .kind(ButtonKind::Quiet)
                         .icon(Icon::Close)
-                        .width(26.)
+                        .width(28.)
                         .tip(format!("Remove {word}"), None)
                         .on_click(move |_, _, cx| state::change(cx, |s| s.words.retain(|w| *w != gone))),
                 )
         });
+        // The chips, and the field to add more, wrapping onto more lines as they grow.
+        let words = row()
+            .flex_wrap()
+            .gap(u(6.))
+            .py(u(8.))
+            .children(chips)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w(u(200.))
+                    .gap(u(8.))
+                    .child(field(&self.word, window, cx))
+                    .when(adding_word, |el| {
+                        el.child(Button::new("add-word").label("Add").on_click(cx.listener(|this, _, window, cx| this.add_word(window, cx))))
+                    })
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "enter" {
+                            this.add_word(window, cx);
+                        }
+                    })),
+            );
+
         let pairs = settings.replacements.iter().enumerate().map(|(ix, pair)| {
             let gone = pair.clone();
-            line()
-                .min_h(u(32.))
+            row()
                 .child(quiet("When I say"))
                 .child(div().min_w_0().truncate().child(pair.said.clone()))
                 .child(quiet("write"))
@@ -177,56 +172,29 @@ impl Render for WordsEditor {
                     Button::new(("remove-pair", ix))
                         .kind(ButtonKind::Quiet)
                         .icon(Icon::Close)
+                        .width(28.)
                         .tip("Remove", None)
                         .on_click(move |_, _, cx| state::change(cx, |s| s.replacements.retain(|r| *r != gone))),
                 )
+                .into_any_element()
         });
+        let new_pair = row()
+            .child(quiet("When I say"))
+            .child(field(&self.said, window, cx).flex_none().w(u(140.)))
+            .child(quiet("write"))
+            .child(field(&self.write, window, cx))
+            .when(adding_pair, |el| {
+                el.child(Button::new("add-pair").label("Add").on_click(cx.listener(|this, _, window, cx| this.add_pair(window, cx))))
+            })
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" {
+                    this.add_pair(window, cx);
+                }
+            }));
 
-        let reveal = std::mem::take(&mut self.reveal).then(|| reveal(self.scroll.clone()));
-        let editor = div()
-            .relative()
-            .children(reveal)
-            .flex()
-            .flex_col()
-            .pb(u(8.))
-            .when(!settings.words.is_empty(), |el| el.child(div().flex().flex_wrap().gap(u(6.)).pb(u(6.)).children(words)))
-            .child(
-                line()
-                    .child(field(&self.word, window, cx))
-                    .when(adding_word, |el| {
-                        el.child(
-                            Button::new("add-word")
-                                .label("Add")
-                                .on_click(cx.listener(|this, _, window, cx| this.add_word(window, cx))),
-                        )
-                    })
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "enter" {
-                            this.add_word(window, cx);
-                        }
-                    })),
-            )
-            .children(pairs)
-            .child(
-                line()
-                    .child(quiet("When I say"))
-                    .child(field(&self.said, window, cx).flex_none().w(u(110.)))
-                    .child(quiet("write"))
-                    .child(field(&self.write, window, cx))
-                    .when(adding_pair, |el| {
-                        el.child(
-                            Button::new("add-pair")
-                                .label("Add")
-                                .on_click(cx.listener(|this, _, window, cx| this.add_pair(window, cx))),
-                        )
-                    })
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "enter" {
-                            this.add_pair(window, cx);
-                        }
-                    })),
-            );
-        div().child(row).child(editor)
+        let rows: Vec<AnyElement> =
+            std::iter::once(words.into_any_element()).chain(pairs).chain(std::iter::once(new_pair.into_any_element())).collect();
+        group("My words", rows, cx)
     }
 }
 

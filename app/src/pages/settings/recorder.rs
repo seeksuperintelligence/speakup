@@ -1,9 +1,9 @@
-//! The shortcut: its key cap and name. A click listens for a new one in place, Esc keeps the old one.
+//! The shortcut: a button with its key and name. A click listens for a new one in place, Esc keeps the old one.
 
 use crate::{
     state::{self, Command, Recorder},
-    theme::{ActiveTheme, Theme, u},
-    widgets::focus_ring,
+    theme::{ActiveTheme, BUTTON, MEDIUM, RADIUS, u},
+    widgets::{focus_ring, raised},
 };
 use gpui::{App, Context, IntoElement, Role, SharedString, Subscription, Window, div, prelude::*};
 
@@ -26,9 +26,9 @@ pub fn field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> impl IntoE
     let shortcut = &state.settings.shortcut;
     let recording = state.recorder != Recorder::Off;
 
-    // The cap, the words next to it, and their colour.
+    // The key, the words next to it, and their colour.
     let (cap, name, color): (Option<String>, SharedString, _) = match &state.recorder {
-        Recorder::Off => (Some(shortcut.symbol()), shortcut.label().into(), theme.text_2),
+        Recorder::Off => (Some(shortcut.symbol()), shortcut.label().into(), theme.text),
         Recorder::Waiting { held } if held.trim().is_empty() => (None, "Press a key".into(), theme.accent_text),
         Recorder::Waiting { held } => (Some(held.trim().to_string()), "Press a key".into(), theme.accent_text),
         Recorder::Refused { tried, why } => (Some(tried.clone()), (*why).into(), theme.red),
@@ -36,6 +36,8 @@ pub fn field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> impl IntoE
     // "⌃⌥Space" already says everything, so it is not written twice.
     let cap = cap.filter(|cap| *cap != name.as_ref());
 
+    // A button like `widgets::Button`, with the key's symbol where its icon would be. While it listens,
+    // its edge is blue, like a field that has the keys.
     div()
         .id("shortcut")
         .role(Role::Button)
@@ -44,14 +46,22 @@ pub fn field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> impl IntoE
         .flex()
         .items_center()
         .gap(u(8.))
-        .h(u(30.))
+        .h(u(BUTTON))
+        .px(u(14.))
         .min_w_0()
-        .rounded(u(6.))
+        .rounded(u(RADIUS))
+        .bg(theme.fill)
+        .border_1()
+        .border_color(if recording { theme.accent } else { theme.surface_border })
+        .shadow(raised(&theme))
+        .text_size(u(14.))
+        .line_height(u(20.))
+        .font_weight(MEDIUM)
         .text_color(color)
         .cursor_pointer()
-        .when(!recording, |el| el.hover(move |style| style.text_color(theme.text)))
+        .when(!recording, |el| el.hover(move |style| style.bg(theme.fill_hover)).active(move |style| style.bg(theme.fill_active)))
         .focus_visible(focus_ring(&theme))
-        .children(cap.map(|cap| key_cap(cap, &theme)))
+        .children(cap.map(|cap| div().flex_none().text_color(theme.text).child(cap)))
         .child(div().min_w_0().truncate().child(name))
         .on_click(|_, _, cx| {
             let off = state::state(cx).read(cx).recorder == Recorder::Off;
@@ -66,20 +76,4 @@ pub fn field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> impl IntoE
                 cx.stop_propagation();
             })
         })
-}
-
-/// The key as a small cap, like in the footer.
-fn key_cap(symbol: String, theme: &Theme) -> impl IntoElement + use<> {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .min_w(u(22.))
-        .h(u(22.))
-        .px(u(4.))
-        .rounded(u(6.))
-        .bg(theme.fill)
-        .text_color(theme.text)
-        .child(symbol)
 }
