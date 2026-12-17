@@ -1,0 +1,9 @@
+[package]
+name = "speakup-core"
+description = "The data every part of SpeakUp shares. No system calls."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
