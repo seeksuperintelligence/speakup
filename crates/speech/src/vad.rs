@@ -9,15 +9,27 @@ static MODEL: &[u8] = include_bytes!("../assets/silero-vad.gguf.model");
 /// Samples per decision: 32 ms.
 pub const FRAME: usize = 512;
 
+/// Silero misses clear speech that is merely quiet (peaks under about 0.005), yet even noise raised
+/// a hundred times stays far under its threshold. So the voice finder hears the sound raised until
+/// its recent peaks reach this level. The model itself still gets the sound as it came.
+const LOUD: f32 = 0.5;
+/// At most this much: 40 dB.
+const MAX_GAIN: f32 = 100.0;
+/// How fast the remembered peak fades per sample: by half in about 3 seconds.
+const FADE: f32 = 0.999_985_6;
+
 pub struct Vad {
     session: t::VadSession,
     probs: Vec<f32>,
+    /// The loudest recent sample, fading.
+    peak: f32,
+    raised: Vec<f32>,
 }
 
 impl Vad {
     /// Reads the model from `path` and puts it there first if it is missing or not the same.
     pub fn open(path: &Path) -> t::Result<Vad> {
-        Ok(Vad { session: t::Model::load(unpack(path)?)?.vad_session()?, probs: Vec::new() })
+        Ok(Vad { session: t::Model::load(unpack(path)?)?.vad_session()?, probs: Vec::new(), peak: 0.0, raised: Vec::new() })
     }
 
     /// Lets this token stop a long `feed`.
@@ -29,10 +41,16 @@ impl Vad {
     pub fn reset(&mut self) {
         self.session.stream_reset();
         self.probs.clear();
+        self.peak = 0.0;
     }
 
     pub fn feed(&mut self, pcm: &[f32]) -> t::Result<()> {
-        let r = self.session.stream_feed(pcm)?;
+        let loudest = pcm.iter().fold(0f32, |a, s| a.max(s.abs()));
+        self.peak = loudest.max(self.peak * FADE.powi(pcm.len() as i32));
+        let gain = (LOUD / self.peak.max(f32::MIN_POSITIVE)).clamp(1.0, MAX_GAIN);
+        self.raised.clear();
+        self.raised.extend(pcm.iter().map(|s| s * gain));
+        let r = self.session.stream_feed(&self.raised)?;
         self.probs.extend_from_slice(&r.probs);
         Ok(())
     }
