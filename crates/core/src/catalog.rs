@@ -18,7 +18,8 @@ pub struct ModelInfo {
     pub languages: &'static [&'static str],
     /// The model itself types as you talk. The others are asked again and again instead.
     pub live: bool,
-    /// Seconds from letting go of the key to the finished text, for a sentence of ten seconds on an M3 Pro.
+    /// Seconds from the end of speech to the finished text. Measured as the median over short clips on one
+    /// Mac (an M3 Pro), so other Macs and longer sentences will differ. No screen shows it yet.
     pub wait: f32,
     /// Words it gets right out of 100 on LibriSpeech test-clean (clear English speech), for this very file:
     /// 100 minus the word error rate that transcribe.cpp publishes in `docs/models/<model>.md`.
@@ -72,7 +73,7 @@ const WHISPER: &[&str] = &[
     "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh",
 ];
 
-/// In the order they are shown, from small to large. `right` and `wait` are measured in `docs/models.md`.
+/// In the order they are shown, from small to large. `right` comes from the published word error rates, `wait` is measured (see its comment).
 pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "parakeet-unified-en-0.6b-Q4_K_M",
@@ -85,7 +86,7 @@ pub static CATALOG: &[ModelInfo] = &[
         sha256: "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929",
         languages: EN,
         live: true,
-        wait: 0.,
+        wait: 0.289,
         right: 98.38,
         license: "NVIDIA Open Model License",
     },
@@ -100,7 +101,7 @@ pub static CATALOG: &[ModelInfo] = &[
         sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
         languages: COHERE,
         live: false,
-        wait: 0.,
+        wait: 0.105,
         right: 98.41,
         license: "Apache 2.0",
     },
@@ -115,7 +116,7 @@ pub static CATALOG: &[ModelInfo] = &[
         sha256: "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c",
         languages: EUROPE,
         live: true,
-        wait: 0.,
+        wait: 0.294,
         right: 98.31,
         license: "OpenMDW 1.1",
     },
@@ -130,7 +131,7 @@ pub static CATALOG: &[ModelInfo] = &[
         sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
         languages: WHISPER,
         live: false,
-        wait: 0.,
+        wait: 1.351,
         right: 97.99,
         license: "MIT",
     },
@@ -145,8 +146,20 @@ pub static CATALOG: &[ModelInfo] = &[
         sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
         languages: COHERE,
         live: false,
-        wait: 0.,
+        wait: 0.367,
         right: 98.62,
         license: "Apache 2.0",
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_has_a_measured_wait() {
+        for m in CATALOG {
+            assert!(m.wait > 0. && m.wait < 10., "{} has wait {}", m.name, m.wait);
+        }
+    }
+}
