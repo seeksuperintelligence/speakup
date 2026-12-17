@@ -1,0 +1,179 @@
+//! Draws every screen into PNG files with the real Metal renderer and real text, but without any
+//! window. It needs no Xcode, does not touch the screen or the focus, and gives the same picture each time.
+//!
+//!   cargo run --target-dir target/shots --features shots --bin shots -- <folder> [name filter] [scale]
+
+use gpui::{
+    AnyWindowHandle, AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, PlatformInput, Point, Size, WindowHandle, px, size,
+};
+use speakup::{
+    app,
+    assets::Assets,
+    demo,
+    pill::{self, PillView},
+    state::{self, Outcome, Phase, Problem, State},
+    theme::Theme,
+    window::{MainWindow, Section},
+    window_state::DEFAULT_SIZE,
+};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+struct Studio {
+    cx: HeadlessAppContext,
+    folder: PathBuf,
+    filter: String,
+    scale: f32,
+}
+
+#[allow(dead_code)]
+impl Studio {
+    fn new(folder: PathBuf, filter: String, scale: f32) -> Self {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(gpui_platform_apple::AppleTextSystem::new()),
+            Arc::new(Assets),
+            gpui_platform::current_headless_renderer,
+        );
+        cx.update(|cx| {
+            let (settings, backend) = demo::backend();
+            app::init(settings, backend, cx);
+        });
+        Self { cx, folder, filter, scale }
+    }
+
+    /// Believable content again, then whatever the picture needs on top.
+    fn set(&mut self, f: impl FnOnce(&mut State)) {
+        self.cx.update(|cx| {
+            state::state(cx).update(cx, |state, cx| {
+                state.settings = demo::backend().0;
+                state.phase = Phase::Idle;
+                state.seed();
+                f(state);
+                cx.notify();
+            })
+        });
+        self.settle();
+    }
+
+    fn window(&mut self, theme: Theme, (width, height): (f32, f32)) -> WindowHandle<MainWindow> {
+        let bounds: Size<Pixels> = size(px(width), px(height));
+        let window = self
+            .cx
+            .open_window(bounds, |window, cx| cx.new(|cx| MainWindow::new(window, cx)))
+            .expect("could not open a headless window");
+        self.cx.simulate_window_scale_factor_change(window.into(), self.scale);
+        self.settle();
+        // After opening: GPUI reports the appearance once for every new window, and that sets the theme.
+        self.cx.update(|cx| {
+            cx.set_global(theme);
+            cx.refresh_windows();
+        });
+        self.settle();
+        window
+    }
+
+    fn go(&mut self, window: WindowHandle<MainWindow>, section: Section) {
+        window.update(&mut self.cx, |view, window, cx| view.go(section, window, cx)).expect("window is gone");
+        self.settle();
+    }
+
+    /// Lets animations finish: the clock is a fake one that we move by hand.
+    fn settle(&mut self) {
+        for _ in 0..40 {
+            self.cx.advance_clock(Duration::from_millis(16));
+            self.cx.run_until_parked();
+        }
+    }
+
+    fn event(&mut self, window: AnyWindowHandle, event: PlatformInput) {
+        self.cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx)).expect("window is gone");
+        self.cx.run_until_parked();
+    }
+
+    fn pointer(&mut self, window: AnyWindowHandle, position: Point<Pixels>) {
+        let event = MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() };
+        self.event(window, PlatformInput::MouseMove(event));
+    }
+
+    fn click(&mut self, window: AnyWindowHandle, position: Point<Pixels>) {
+        self.pointer(window, position);
+        let (button, modifiers, click_count) = (MouseButton::Left, Modifiers::default(), 1);
+        self.event(window, PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count, first_mouse: false }));
+        self.event(window, PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count }));
+        self.settle();
+    }
+
+    fn keys(&mut self, window: AnyWindowHandle, keys: &[&'static str]) {
+        for key in keys {
+            let keystroke = Keystroke::parse(key).expect("not a key");
+            self.cx.update_window(window, |_, window, cx| window.dispatch_keystroke(keystroke, cx)).ok();
+            self.cx.run_until_parked();
+        }
+        self.settle();
+    }
+
+    fn shot(&mut self, window: AnyWindowHandle, name: &str) {
+        if !name.contains(&self.filter) {
+            return;
+        }
+        // Draw once more, so that state changed since the last frame is in the picture.
+        self.cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).ok();
+        let image = self.cx.capture_screenshot(window).expect("no picture");
+        let path = self.folder.join(format!("{name}.png"));
+        image.save(&path).expect("could not write the picture");
+        println!("{} {}x{}", path.display(), image.width(), image.height());
+    }
+
+    fn pill(&mut self, phase: Phase, settled: &str, guess: &str, name: &str) {
+        let window = self
+            .cx
+            .open_window(size(px(pill::WINDOW.0), px(pill::WINDOW.1)), |_, cx| cx.new(PillView::new))
+            .expect("could not open a headless window");
+        self.cx.simulate_window_scale_factor_change(window.into(), self.scale);
+        let (settled, guess) = (settled.to_string(), guess.to_string());
+        self.set(|state| {
+            state.phase = phase;
+            state.settled = settled.into();
+            state.guess = guess.into();
+        });
+        for frame in 0..60 {
+            // The waveform follows the real clock.
+            self.cx.update(|cx| state::state(cx).read(cx).level.set(demo::speech_like(frame as f32 * 0.016)));
+            std::thread::sleep(Duration::from_millis(8));
+            self.cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)).ok();
+        }
+        self.shot(window.into(), name);
+    }
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let folder = PathBuf::from(args.next().unwrap_or_else(|| "shots".into()));
+    let filter = args.next().unwrap_or_default();
+    let scale = args.next().and_then(|scale| scale.parse().ok()).unwrap_or(1.);
+    std::fs::create_dir_all(&folder).expect("could not make the folder");
+    let mut studio = Studio::new(folder, filter, scale);
+
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        let window = studio.window(theme, DEFAULT_SIZE);
+        studio.set(|_| {});
+        for (section, name) in [(Section::Models, "models"), (Section::History, "history"), (Section::Settings, "settings")] {
+            studio.go(window, section);
+            studio.shot(window.into(), &format!("{look}-{name}"));
+        }
+        studio.set(|state| state.settings.welcomed = false);
+        studio.shot(window.into(), &format!("{look}-welcome"));
+    }
+
+    let since = Instant::now();
+    studio.pill(Phase::Opening, "", "", "pill-opening");
+    studio.pill(Phase::Listening { since }, "", "", "pill-listening");
+    studio.pill(Phase::Listening { since }, "Hello, what are you doing? Are you ", "fine", "pill-words");
+    studio.pill(Phase::Finishing, "Hello, what are you doing? Are you fine?", "", "pill-finishing");
+    studio.pill(Phase::Done(Outcome::Typed { words: 8, app: Some("Messages".into()) }), "", "", "pill-done");
+    studio.pill(Phase::Problem(Problem::NoMicrophone), "", "", "pill-no-microphone");
+}
