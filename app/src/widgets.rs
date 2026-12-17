@@ -6,7 +6,7 @@ use crate::{
     theme::{ActiveTheme, BOX_RADIUS, BUTTON, MEDIUM, RADIUS, Theme, u},
 };
 use gpui::{
-    AnyView, App, BoxShadow, ClickEvent, Context, ElementId, Interpolate, IntoElement,
+    AnyView, App, BoxShadow, ClickEvent, Context, ElementId, Hsla, Interpolate, IntoElement,
     ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderOnce,
     Role, ScrollHandle, SharedString, SpringAnimation, SpringConfig, StyleRefinement, Toggled, Window,
     canvas, div, point, prelude::*, px, relative,
@@ -310,11 +310,17 @@ impl RenderOnce for Toggle {
 pub struct Progress {
     id: ElementId,
     fraction: f32,
+    color: Option<Hsla>,
 }
 
 impl Progress {
     pub fn new(id: impl Into<ElementId>, fraction: f32) -> Self {
-        Self { id: id.into(), fraction: fraction.clamp(0., 1.) }
+        Self { id: id.into(), fraction: fraction.clamp(0., 1.), color: None }
+    }
+    /// The fill, when it is not the accent: grey for a download that waits.
+    pub fn color(mut self, color: Hsla) -> Self {
+        self.color = Some(color);
+        self
     }
 }
 
@@ -330,7 +336,7 @@ impl RenderOnce for Progress {
             .rounded_full()
             .bg(theme.track)
             .overflow_hidden()
-            .child(div().h_full().rounded_full().bg(theme.accent).with_spring(
+            .child(div().h_full().rounded_full().bg(self.color.unwrap_or(theme.accent)).with_spring(
                 "fill",
                 SpringAnimation::new(SMOOTH).to(self.fraction).with_epsilon(0.0005),
                 |el, fraction| el.w(relative(fraction.clamp(0., 1.))),
