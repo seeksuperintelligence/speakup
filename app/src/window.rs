@@ -1,6 +1,6 @@
 //! The main window: a top strip with three centred tabs, one page in a centred column, and a footer.
 
-mod footer;
+pub(crate) mod footer;
 
 use crate::{
     app,
@@ -135,8 +135,7 @@ impl MainWindow {
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.jump(Section::History, window, cx);
-        let search = self.history.read(cx).search.focus_handle(cx);
-        window.focus(&search, cx);
+        self.history.update(cx, |history, cx| history.find(window, cx));
     }
 
     /// After cmd + or cmd -: the traffic lights stay in the middle of the strip, and the smallest

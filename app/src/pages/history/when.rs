@@ -64,19 +64,15 @@ impl Local {
         Local::new(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64))
     }
 
-    /// "Today", "Yesterday", "Tuesday, December 15", and with the year when it is another one.
+    /// "Today", "Yesterday", a weekday for the rest of the last week, then "12 December", with the year
+    /// when it is another one.
     pub fn title(&self, today: &Local) -> String {
         match today.day - self.day {
             0 => "Today".into(),
             1 => "Yesterday".into(),
-            _ => {
-                let (weekday, month, date) = (WEEKDAYS[self.weekday], MONTHS[self.month], self.date);
-                if self.year == today.year {
-                    format!("{weekday}, {month} {date}")
-                } else {
-                    format!("{weekday}, {month} {date}, {}", self.year)
-                }
-            }
+            2..7 => WEEKDAYS[self.weekday].into(),
+            _ if self.year == today.year => format!("{} {}", self.date, MONTHS[self.month]),
+            _ => format!("{} {} {}", self.date, MONTHS[self.month], self.year),
         }
     }
 
@@ -137,8 +133,11 @@ mod tests {
         let today = on(100, 2026, 11, 17, 4);
         assert_eq!(today.title(&today), "Today");
         assert_eq!(on(99, 2026, 11, 16, 3).title(&today), "Yesterday");
-        assert_eq!(on(98, 2026, 11, 15, 2).title(&today), "Tuesday, December 15");
-        assert_eq!(on(-300, 2025, 11, 31, 3).title(&today), "Wednesday, December 31, 2025");
+        assert_eq!(on(98, 2026, 11, 15, 2).title(&today), "Tuesday");
+        assert_eq!(on(94, 2026, 11, 11, 5).title(&today), "Friday");
+        // A week ago the weekday would be the same as today's, so the date says which one.
+        assert_eq!(on(93, 2026, 11, 10, 4).title(&today), "10 December");
+        assert_eq!(on(-300, 2025, 11, 31, 3).title(&today), "31 December 2025");
         // Yesterday, even when it was another year.
         assert_eq!(on(0, 2026, 11, 31, 4).title(&on(1, 2027, 0, 1, 5)), "Yesterday");
     }
