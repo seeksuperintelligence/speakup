@@ -170,6 +170,11 @@ impl Shell {
                 let done = this.update(cx, |this, cx| match event {
                     StatusEvent::Open => this.open_main(true, cx),
                     StatusEvent::ToggleRecording => toggle(cx),
+                    StatusEvent::CopyLast => {
+                        if let Some(id) = state::state(cx).read(cx).history.first().map(|entry| entry.id) {
+                            state::act(Command::Copy(id), cx);
+                        }
+                    }
                     StatusEvent::Quit => cx.quit(),
                 });
                 if done.is_err() {

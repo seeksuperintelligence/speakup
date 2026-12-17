@@ -5,25 +5,29 @@
 
 use futures::channel::mpsc::UnboundedSender;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject, sel,
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSColor, NSEventMask, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSImage,
+    NSApplication, NSEventMask, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSImage,
     NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
-use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, ns_string};
+use objc2_foundation::{NSArray, NSData, NSObject, NSObjectProtocol, NSSize, NSString, ns_string};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusEvent {
     Open,
     ToggleRecording,
+    /// Put the last dictation on the clipboard.
+    CopyLast,
     Quit,
 }
 
 struct Ivars {
     events: UnboundedSender<StatusEvent>,
     item: Retained<NSStatusItem>,
+    /// The menu says "Stop" instead of "Start talking".
+    listening: Cell<bool>,
     /// For tests: close the next menu by itself after this many seconds.
     close_after: Cell<Option<f64>>,
 }
@@ -60,6 +64,11 @@ define_class!(
             self.send(StatusEvent::ToggleRecording);
         }
 
+        #[unsafe(method(copyLastFromMenu:))]
+        fn copy_last_from_menu(&self, _sender: Option<&AnyObject>) {
+            self.send(StatusEvent::CopyLast);
+        }
+
         #[unsafe(method(quitFromMenu:))]
         fn quit_from_menu(&self, _sender: Option<&AnyObject>) {
             self.send(StatusEvent::Quit);
@@ -84,7 +93,8 @@ impl Target {
         let menu = NSMenu::new(self.mtm());
         for entry in [
             Some(("Open SpeakUp", sel!(openFromMenu:))),
-            Some(("Start or stop talking", sel!(toggleFromMenu:))),
+            Some((if self.ivars().listening.get() { "Stop" } else { "Start talking" }, sel!(toggleFromMenu:))),
+            Some(("Copy last dictation", sel!(copyLastFromMenu:))),
             None,
             Some(("Quit SpeakUp", sel!(quitFromMenu:))),
         ] {
@@ -119,8 +129,19 @@ impl Target {
     }
 }
 
+/// Our own mark: sound that ends in a text cursor, the same as on the app icon.
+fn mark(svg: &'static [u8], width: f64, label: &NSString) -> Option<Retained<NSImage>> {
+    let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(svg))?;
+    image.setSize(NSSize::new(width, 18.));
+    image.setTemplate(true);
+    image.setAccessibilityDescription(Some(label));
+    Some(image)
+}
+
 pub struct StatusItem {
     item: Retained<NSStatusItem>,
+    idle: Option<Retained<NSImage>>,
+    listening: Option<Retained<NSImage>>,
     target: Retained<Target>,
 }
 
@@ -128,7 +149,7 @@ impl StatusItem {
     pub fn new(events: UnboundedSender<StatusEvent>) -> Option<Self> {
         let main_thread = MainThreadMarker::new()?;
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        let target = Target::alloc(main_thread).set_ivars(Ivars { events, item: item.clone(), close_after: Cell::new(None) });
+        let target = Target::alloc(main_thread).set_ivars(Ivars { events, item: item.clone(), listening: Cell::new(false), close_after: Cell::new(None) });
         // SAFETY: the plain NSObject initializer.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
         let button = item.button(main_thread)?;
@@ -138,26 +159,27 @@ impl StatusItem {
             button.setAction(Some(sel!(clicked:)));
         }
         button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
-        button.setToolTip(Some(ns_string!("SpeakUp")));
-        let this = Self { item, target };
+        let this = Self {
+            item,
+            idle: mark(include_bytes!("../assets/icon/menu.svg"), 18., ns_string!("SpeakUp")),
+            listening: mark(include_bytes!("../assets/icon/menu-listening.svg"), 22., ns_string!("SpeakUp is listening")),
+            target,
+        };
         this.set_recording(false);
         Some(this)
     }
 
-    /// Changes the icon. The idle one is a template image, so macOS colours it for light and dark menu bars.
+    /// Changes the icon. Both are template images, so macOS colours them for light and dark menu bars.
     pub fn set_recording(&self, recording: bool) {
+        self.target.ivars().listening.set(recording);
         let Some(button) = self.item.button(self.target.mtm()) else { return };
-        let (symbol, label) = if recording {
-            (ns_string!("waveform.circle.fill"), ns_string!("SpeakUp is listening"))
+        let (image, label) = if recording {
+            (&self.listening, ns_string!("SpeakUp is listening"))
         } else {
-            (ns_string!("waveform"), ns_string!("SpeakUp"))
+            (&self.idle, ns_string!("SpeakUp"))
         };
-        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(symbol, Some(label));
-        if let Some(image) = &image {
-            image.setTemplate(true);
-        }
         button.setImage(image.as_deref());
-        button.setContentTintColor(recording.then(NSColor::systemOrangeColor).as_deref());
+        button.setToolTip(Some(label));
     }
 
     /// For tests: does what a left click does, without the mouse.
