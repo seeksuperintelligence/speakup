@@ -8,7 +8,7 @@ use speakup::{
     window::Section,
     window_state::DEFAULT_SIZE,
 };
-use speakup_core::{MicChoice, Replacement};
+use speakup_core::{MicChoice, ModelState, Replacement, catalog::CATALOG};
 use std::time::Duration;
 
 /// The right edge of the column at 720 wide, where the values end.
@@ -22,6 +22,7 @@ fn content(state: &mut State) {
     state.settings.words = ["Ghostty", "GPUI", "Siddharth"].map(String::from).to_vec();
     state.settings.replacements = vec![Replacement { said: "my email".into(), write: "me@example.com".into() }];
     state.settings.mic = MicChoice::SameAsMac;
+    state.deleted = None;
     // 38 saved, so that the smaller choices say how many they delete.
     let seed = state.history.clone();
     state.history = (0..38).map(|ix| speakup_core::Entry { id: 1000 - ix, ..seed[ix as usize % seed.len()].clone() }).collect();
@@ -74,6 +75,19 @@ pub fn draw(studio: &mut Studio) {
         let any = open(studio, theme);
         studio.click(any, point(px(RIGHT - 10.), px(second(1.))));
         studio.shot(any, &format!("{look}-settings-words"));
+
+        // A model in use that knows many languages adds a row.
+        let any = open(studio, theme);
+        studio.set(|state| {
+            content(state);
+            let many = CATALOG.iter().position(|model| model.languages.len() > 1).expect("a model with many languages");
+            state.settings.model = Some(CATALOG[many].id.into());
+            state.models[many].state = ModelState::Ready;
+            state.settings.language = Some("de".into());
+        });
+        studio.shot(any, &format!("{look}-settings-language"));
+        studio.click(any, point(px(RIGHT - 20.), px(76. + 4. * 48. + 24.)));
+        studio.shot(any, &format!("{look}-settings-languages"));
     }
 }
 
