@@ -31,7 +31,7 @@ pub fn list(cx: &App) -> Div {
     let microphone = match allowed.microphone {
         Permission::Granted => good("Microphone"),
         Permission::Unasked => missing("allow-mic", "Microphone", "So it can hear you", "Allow", Command::AllowMicrophone),
-        Permission::Denied => {
+        Permission::Denied | Permission::Partial => {
             missing("allow-mic", "Microphone", "So it can hear you", "Open System Settings", Command::AllowMicrophone)
         }
     };
@@ -45,9 +45,18 @@ pub fn list(cx: &App) -> Div {
         .ml(u(-3.))
         .child(microphone.h(u(super::LINE)))
         .child(typing.h(u(super::LINE)))
-        .when(allowed.accessibility != Permission::Granted, |el| {
-            el.child(div().pl(u(23.)).pb(u(8.)).text_color(theme.text_3).child(
-                "In Privacy & Security, open System & App Protection Override, add SpeakUp, and choose Override System Protections.",
-            ))
-        })
+        .children(steps(allowed.accessibility).map(|steps| div().pl(u(23.)).pb(u(8.)).text_color(theme.text_3).child(steps)))
+}
+
+/// Where to click. macOS hides this one well, and "Choose Apps" in it looks right but is not.
+fn steps(typing: Permission) -> Option<&'static str> {
+    match typing {
+        Permission::Granted => None,
+        Permission::Partial => Some(
+            "Almost. SpeakUp may only use the apps you picked, so the shortcut stays silent. Click the i next to SpeakUp and turn on Control Your Entire Mac and All Apps.",
+        ),
+        Permission::Unasked | Permission::Denied => Some(
+            "In Privacy & Security, open System & App Protection Override, add SpeakUp, and choose Override System Protections.",
+        ),
+    }
 }
