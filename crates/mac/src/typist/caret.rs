@@ -67,11 +67,9 @@ impl Caret {
             Way::Range => {
                 let (at, len) = self.field.range("AXSelectedTextRange").ok()?;
                 (len == 0).then_some(())?;
-                let mut rect = Rect::from(self.field.range_bounds(at, 0).ok()?);
-                if rect.h <= 0. && at > 0 {
-                    rect = edge(self.field.range_bounds(at - 1, 1).ok()?);
-                }
-                Some(Mark { rect, at: At::Range(at) })
+                let empty = Rect::from(self.field.range_bounds(at, 0).ok()?);
+                let before = (at > 0).then(|| self.field.range_bounds(at - 1, 1).ok()).flatten().map(edge);
+                Some(Mark { rect: cursor(empty, before), at: At::Range(at) })
             }
             Way::Marker => {
                 let range = self.field.marker_range().ok()?;
@@ -139,6 +137,16 @@ fn valid(rect: Rect, field: Option<Rect>, screens: &[Rect]) -> bool {
     sane && in_field && on_screen
 }
 
+/// The cursor from the app's answer for the empty range and the right edge of the letter before it.
+/// AppKit's text views answer for the empty range with the right x but one line too high; the letter
+/// before is on the right line. After a wrap the two differ in x as well, and the empty range is right.
+fn cursor(empty: Rect, before: Option<Rect>) -> Rect {
+    match before {
+        Some(before) if empty.h <= 0. || ((empty.x - before.x).abs() < 1. && !same_line(empty, before)) => before,
+        _ => empty,
+    }
+}
+
 fn same_line(a: Rect, b: Rect) -> bool {
     (a.y + a.h / 2. - b.y - b.h / 2.).abs() < a.h.min(b.h) / 2.
 }
@@ -177,6 +185,19 @@ mod tests {
         assert!(!valid(r(120., 110., f64::NAN, 20.), field, &screens));
         assert!(valid(r(-1000., 300., 0., 20.), None, &screens), "a screen left of the first one");
         assert!(!valid(r(2000., 300., 0., 20.), None, &screens), "on no screen");
+    }
+
+    #[test]
+    fn the_cursor_of_an_appkit_text_view_is_on_its_own_line() {
+        // Measured in an NSTextView: the empty range one line above the letter before it.
+        let edge = r(267.4, 1531., 0., 21.);
+        assert_eq!(cursor(r(267.4, 1510., 0., 21.), Some(edge)), edge);
+        // Chromium's textarea gives the right one.
+        assert_eq!(cursor(r(267.4, 1531., 0., 21.), Some(edge)), r(267.4, 1531., 0., 21.));
+        // At the start of a wrapped line the letter before ends the line above.
+        assert_eq!(cursor(r(165., 1552., 0., 21.), Some(edge)), r(165., 1552., 0., 21.));
+        assert_eq!(cursor(r(165., 1552., 0., 0.), Some(edge)), edge, "no height");
+        assert_eq!(cursor(r(165., 1510., 0., 21.), None), r(165., 1510., 0., 21.));
     }
 
     #[test]
