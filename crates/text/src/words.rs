@@ -34,22 +34,62 @@ lists! {
     /// with a comma in between: "I, I think".
     SLIPS =
         "i a an the and but or as if than because when we he she they my your our their just to of in on at for "
-        "from with by it's i'm that's they're i've we're you're he's she's there's we've i'd i'll we'll every into "
+        "from with by it's i'm that's they're i've we're you're he's she's there's we've i'd i'll we'll let's every into "
         "until while which who";
 
     /// Small words that can end a phrase ("when I saw it, it was broken"): a slip only with no comma.
     /// Every other repeat stays: "that that", "told you you", "very very".
     SLIPS_WITHOUT_COMMA =
-        "it this these those them his its is are was were be been has could would should what how where some any "
+        "it you this these those them his its is are was were be been has could would should what how where some any "
         "about then also once";
 
-    /// Words that cannot close a sentence, so "in the in the" is a slip.
-    CANNOT_END =
-        "the a an and or but if because my your our their i we he she they to of with from at for into as by is was "
-        "are were i'm it's we're they're he's she's that's there's";
+    /// After these a new clause starts, so a double "it" or "you" is a slip: "but it, it was not".
+    /// Elsewhere the first one can end a clause: "I told you you could go".
+    OPENERS = "and but so because that if when think well yeah do did can are is was";
 
-    /// Earlier in the sentence one of these makes "is is" right: "what it is is a mess".
-    CLEFT = "what whatever who whoever where wherever how all everything anything whichever that";
+    /// The careful part of it. "If he is, he is" is not a slip.
+    BEFORE_PAIR = "and but so because well yeah";
+
+    /// "waiting for for a week", "log in in the browser": the first one belongs to the verb.
+    TAKES_PARTICLE =
+        "wait waited waiting look looked looking ask asked asking hope hoped hoping search searching searched pay paid "
+        "paying care cared work worked working come comes came coming log logged logging sign signed signing check "
+        "checked checking move moved moving turn turned turning put get got getting go goes going went gone swim swam "
+        "swimming live lived living stay stayed staying fill filled hand handed tune tuned kick kicked give gave join "
+        "joined jump jumped plug plugged laughed laugh looked up listen listened listening belong belongs talked "
+        "talking spoke speaking believe believed interested break broke broken call called hold let set carry carried "
+        "try tried keep kept go dream dreamed sleep slept sit sat stand stood used";
+
+    /// "in the in the": a small word and then one of these, twice, is always a slip.
+    PAIR_END =
+        "the a an my your our their his of with from at for into if because i we he she they i'm it's we're they're "
+        "he's she's that's there's";
+
+    /// "I think I think we should"
+    SUBJECTS = "i we he she they you it there";
+    PAIR_VERBS =
+        "is was are were am have has had can could will would should might don't didn't doesn't can't won't haven't "
+        "think thought just want wanted need guess like";
+    /// "do you do you want"
+    ASKING = "do did does can could will would should is are was were have has if when because let";
+
+    /// "I did this this morning"
+    AFTER_THIS =
+        "morning afternoon evening night week weekend month year time way summer winter spring fall monday tuesday "
+        "wednesday thursday friday saturday sunday";
+
+    /// Words that go on after a "so" at the beginning.
+    AFTER_SO =
+        "i we he she they you it i'm it's we're they're he's she's that's the a an this that these my our your if when "
+        "what how why where is are was do did can let's basically actually yeah";
+
+    /// Earlier in the sentence one of these makes "is is" right: "what it is is a mess", "life as it is is hard".
+    CLEFT = "what whatever who whoever where wherever how all everything anything whichever that as though than";
+
+    /// Words that cannot close a sentence.
+    CANNOT_END =
+        "the a an and or but if because my your our their i we he she they to of with from at for into as by i'm it's "
+        "we're they're he's she's";
 
     /// Complete words of two and three letters. A shorter piece such as "th" is the start of a word.
     SHORT =
@@ -99,10 +139,7 @@ pub fn foreignness(word: &str) -> i32 {
     });
     match HINTS.get(word) {
         Some((english, foreign)) => i32::from(*foreign) - i32::from(*english),
-        None => i32::from(word.chars().any(|c| c.is_alphabetic() && !is_latin(c))),
+        // English hardly needs a letter such as ã or ü.
+        None => i32::from(word.chars().any(|c| c.is_alphabetic() && !c.is_ascii())),
     }
-}
-
-fn is_latin(c: char) -> bool {
-    matches!(c as u32, 0x41..=0x24F | 0x1E00..=0x1EFF)
 }

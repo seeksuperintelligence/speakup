@@ -17,9 +17,10 @@ pub struct Cleaner {
     /// The white space before the current word. It is complete once a word follows.
     gap: String,
     gap_grows: bool,
-    /// The last word that stayed and the one before it, lower case.
+    /// The last three words that stayed in this sentence, lower case, the latest first.
     last: String,
     before_last: String,
+    third_last: String,
     /// Punctuation after the last word that waits for the next one.
     owed: String,
     /// Something was left out since the last word.
@@ -120,6 +121,7 @@ impl Cleaner {
             gap_grows: false,
             last: String::new(),
             before_last: String::new(),
+            third_last: String::new(),
             owed: String::new(),
             fenced: false,
             after: After::Word,
@@ -305,8 +307,11 @@ impl Cleaner {
             // "th-the"
             if let Some((piece, meant)) = core.rsplit_once('-') {
                 let (piece_key, meant_key) = (key(piece), key(meant));
+                // "D-Day" is a name.
+                let name = meant.starts_with(char::is_uppercase);
                 let small = words::SHORT.has(&meant_key) || words::SLIPS.has(&meant_key) || words::SLIPS_WITHOUT_COMMA.has(&meant_key);
                 if small
+                    && !name
                     && piece_key.split('-').all(|p| is_fragment(p) && p != "a" && p != "i" && meant_key.starts_with(p))
                 {
                     self.capital |= piece.starts_with(char::is_uppercase);
@@ -359,13 +364,22 @@ impl Cleaner {
             t if t.is_empty() || !self.owed.is_empty() => After::Word,
             _ => After::Other,
         };
-        self.cleft = self.after != After::Stop && (self.cleft || words::CLEFT.has(&key));
+        self.cleft |= words::CLEFT.has(&key);
+        self.third_last = std::mem::take(&mut self.before_last);
         self.before_last = std::mem::take(&mut self.last);
-        if self.after == After::Stop {
-            self.before_last.clear();
-        }
         // "We asked IT, it was fine": the department is not the pronoun.
         self.last = if is_acronym(core) { String::new() } else { once.map_or(key, self::key) };
+        if self.after == After::Stop {
+            self.new_sentence();
+        }
+    }
+
+    fn new_sentence(&mut self) {
+        self.after = After::Stop;
+        self.cleft = false;
+        self.last.clear();
+        self.before_last.clear();
+        self.third_last.clear();
     }
 
     /// Repairs the punctuation and the capital around a word that goes.
@@ -379,8 +393,7 @@ impl Cleaner {
             // "we can go, um. Then" keeps the full stop.
             self.owed.clear();
             out.push_str(tail);
-            self.after = After::Stop;
-            self.cleft = false;
+            self.new_sentence();
             return;
         }
         self.fenced = true;
@@ -393,7 +406,7 @@ impl Cleaner {
         let squeezed = squeeze(&key);
         let anywhere = FILLERS_ANYWHERE.contains(&squeezed.as_str());
         let english = FILLERS.contains(&squeezed.as_str()) && key != "err";
-        if !self.options.fillers || !(anywhere || english) || is_acronym(core) || !is_plain(tail) {
+        if !self.options.fillers || !(anywhere || english) || is_acronym(core) || !is_plain(tail) || lead.contains(['\'', '’', '‘']) {
             return Keep;
         }
         if words::MENTIONS.has(&self.last) && !lead.is_empty() | self.owed.is_empty() {
@@ -416,11 +429,10 @@ impl Cleaner {
         match self.options.language {
             Language::English => Drop,
             Language::Other => Keep,
-            // "Um, hello" is clear. "Um vier Uhr" and "Er ist da" are German, the words around them tell.
-            Language::Auto if !tail.is_empty() && self.foreign <= 0 => Drop,
+            // "Um vier Uhr" and "Er ist da" are German, the words around them tell.
             Language::Auto => {
                 let mut foreign = self.foreign;
-                for n in 0..3 {
+                for n in 0..5 {
                     if foreign != 0 {
                         break;
                     }
@@ -497,55 +509,92 @@ impl Cleaner {
         Some(Some(used))
     }
 
+    /// Are the last two words a pair that nobody says twice on purpose?
     fn may_be_pair(&self) -> bool {
-        words::CANNOT_END.has(&self.last) && (words::SLIPS.has(&self.before_last) || words::SLIPS_WITHOUT_COMMA.has(&self.before_last))
+        let (first, second) = (self.before_last.as_str(), self.last.as_str());
+        let opens = self.third_last.is_empty() || words::BEFORE_PAIR.has(&self.third_last);
+        words::PAIR_END.has(second) && (words::SLIPS.has(first) || words::SLIPS_WITHOUT_COMMA.has(first))
+            || opens && words::SUBJECTS.has(first) && words::PAIR_VERBS.has(second)
+            || opens && words::ASKING.has(first) && words::SUBJECTS.has(second)
+            || first == "let" && second == "me"
+    }
+
+    /// Was the last word said twice by accident, now that it comes again?
+    fn is_slip(&self, key: &str, tail: &str, rest: &str, done: bool) -> Verdict {
+        let before = self.before_last.as_str();
+        let comma = !self.owed.is_empty();
+        let opened = words::OPENERS.has(before);
+        let next_in = |list: &words::List| ahead(rest, done, 0).map(|next| list.has(&self::key(split(next).1)));
+        let slip = match key {
+            // "My, my!"
+            "my" => !(before.is_empty() && !tail.is_empty()),
+            "for" | "in" | "on" | "at" | "to" | "with" | "by" | "of" | "from" => !words::TAKES_PARTICLE.has(before),
+            "it" | "you" => opened || before.is_empty() && !comma,
+            "is" | "are" | "was" | "were" | "has" => !self.cleft,
+            "what" | "how" | "where" => !comma || opened || before.is_empty(),
+            "so" if before.is_empty() && tail.is_empty() => match next_in(&words::AFTER_SO) {
+                None if !done => return Verdict::Wait,
+                next => next == Some(true),
+            },
+            "this" if !comma || opened => match next_in(&words::AFTER_THIS) {
+                None if !done && !is_stop(tail) => return Verdict::Wait,
+                next => next != Some(true),
+            },
+            _ => words::SLIPS.has(key) || words::SLIPS_WITHOUT_COMMA.has(key) && !comma,
+        };
+        if slip { Verdict::Drop } else { Verdict::Keep }
     }
 
     /// "the the" and "in the in the": the second copy goes.
     fn repeat(&mut self, word: &str, rest: &str, done: bool, out: &mut String) -> Option<Option<usize>> {
         let (lead, core, tail) = split(word);
         let key = key(core);
-        if !self.options.repeats || !self.english() || self.after != After::Word || !lead.is_empty() || is_acronym(core) || key.is_empty() {
+        if !self.options.repeats
+            || !self.english()
+            || self.after != After::Word
+            || !lead.is_empty()
+            || is_acronym(core)
+            || key.is_empty()
+            || !is_plain(tail)
+        {
             return None;
         }
         if key == self.last {
-            let always = words::SLIPS.has(&key);
-            let no_comma = words::SLIPS_WITHOUT_COMMA.has(&key);
-            let meant = self.cleft && matches!(key.as_str(), "is" | "are" | "was" | "were" | "has");
-            if !(always || no_comma && self.owed.is_empty()) || meant || !is_plain(tail) {
-                return None;
+            match self.is_slip(&key, tail, rest, done) {
+                Verdict::Keep => return None,
+                Verdict::Wait => return Some(None),
+                Verdict::Drop => {}
             }
             self.removed.push(word.to_string());
-            self.second_copy_gone(tail, always, out);
+            self.second_copy_gone(&key, tail, out);
             return Some(Some(0));
         }
-        if key != self.before_last || !self.may_be_pair() || !tail.is_empty() {
+        if key != self.before_last || !tail.is_empty() || !self.may_be_pair() {
             return None;
         }
         let Some(next) = ahead(rest, done, 0) else { return (!done).then_some(None) };
         let (lead, next_core, tail) = split(next);
-        // At the very end "so it is it is" may be meant.
-        let used = next.as_ptr() as usize - rest.as_ptr() as usize + next.len();
         if !lead.is_empty() || self::key(next_core) != self.last || !is_plain(tail) || is_stop(tail) {
             return None;
         }
-        match ahead(&rest[used..], done, 0) {
-            None if done => return None,
-            None => return Some(None),
-            Some(_) => {}
+        // At the very end "so it is, it is" may be meant.
+        let used = next.as_ptr() as usize - rest.as_ptr() as usize + next.len();
+        if ahead(&rest[used..], done, 0).is_none() {
+            return (!done).then_some(None);
         }
         self.removed.push(format!("{word} {next}"));
-        self.second_copy_gone(tail, true, out);
+        let second = std::mem::take(&mut self.last);
+        self.second_copy_gone(&second, tail, out);
+        self.last = second;
         Some(Some(used))
     }
 
-    fn second_copy_gone(&mut self, tail: &str, comma_was_the_slip: bool, out: &mut String) {
+    fn second_copy_gone(&mut self, key: &str, tail: &str, out: &mut String) {
         self.owed.clear();
         if is_stop(tail) {
             out.push_str(tail);
-            self.after = After::Stop;
-            self.cleft = false;
-        } else if tail == "," && !comma_was_the_slip {
+            self.new_sentence();
+        } else if tail == "," && !words::CANNOT_END.has(key) {
             self.owed.push(',');
         }
     }

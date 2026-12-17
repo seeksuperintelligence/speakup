@@ -46,6 +46,14 @@ fn leaves_out_um_and_slips() {
             ("I... I think", "I think"),
             ("it was in the in the kitchen", "it was in the kitchen"),
             ("I was, I was going", "I was going"),
+            ("I think I think we should go", "I think we should go"),
+            ("do you, do you want some", "do you want some"),
+            ("But it, it was not", "But it was not"),
+            ("you you need this", "you need this"),
+            ("So so I was late", "So I was late"),
+            ("The client is, is not ready", "The client is not ready"),
+            ("Let's, um, let's start", "Let's start"),
+            ("one of the one of the tests of the of the app", "one of the one of the tests of the app"),
             ("Um, iPhone sales", "iPhone sales"),
             ("", ""),
         ]);
@@ -81,6 +89,13 @@ fn keeps_correct_english() {
             "new line new paragraph",
             "I know you know, like it or not",
             "He said \"um\" twice",
+            "I waited for for a week, log in in the browser, I did this this morning",
+            "Rich as he is, he is not happy. Whatever it is it is not good",
+            "Life as it is is hard. I love it it makes me happy",
+            "it, it was broken",
+            "on and on and on, over and over and over",
+            "My my! Fill 'er up on D-Day",
+            "it was so so good. I know I know",
         ]);
     }
 }
@@ -111,6 +126,9 @@ fn other_languages_keep_their_words() {
         keeps(options, &[
             "Um vier Uhr kommt er nach Hause",
             "Er ist nicht da",
+            "Er, der nicht da ist",
+            "Um, dois, três",
+            "Escolha um número",
             "Wir gehen um die Ecke, er auch",
             "nous nous sommes levés et vous vous êtes assis",
             "eu tenho um livro",
