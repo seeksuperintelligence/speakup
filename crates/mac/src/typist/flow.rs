@@ -178,6 +178,12 @@ impl Flow {
             self.checked = false;
             return match self.word_close {
                 Some(at) if at > now => Step::Until(at),
+                // Another app may have come in the time the app was given to draw the word: its light would
+                // shine on that app's window.
+                Some(_) if desk.in_front().is_err() => {
+                    self.drop_word(desk);
+                    Step::Done
+                }
                 Some(_) => {
                     self.end_word(desk);
                     self.word_close = None;
@@ -573,6 +579,15 @@ mod tests {
         drive(&mut flow, &mut desk, &[], None, 1000);
         assert_eq!(desk.field, "Hello there");
         assert_eq!(flow.typed(), "Hello there");
+    }
+
+    #[test]
+    fn the_last_word_is_not_measured_once_another_app_came() {
+        let (mut flow, mut desk) = (glowing(), Pretend { leave_after: Some(2), ..Default::default() });
+        drive(&mut flow, &mut desk, &[(0, "Hi")], None, 1000);
+        let log: Vec<_> = desk.log.iter().map(|(_, e)| e.as_str()).collect();
+        assert_eq!(log, ["<", "H", "i", "x"]);
+        assert_eq!(flow.typed(), "Hi");
     }
 
     #[test]
