@@ -357,6 +357,7 @@ impl Popup {
             window.request_animation_frame();
         }
         let menu = div()
+            .relative()
             .occlude()
             // Its own colours, whatever the button sits in.
             .text_color(theme.text)
@@ -380,7 +381,7 @@ impl Popup {
                     .flex()
                     .flex_col()
                     .min_w(u(190.))
-                    .max_h(u(290.))
+                    .max_h(u(LIST))
                     .p(u(4.))
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
@@ -395,7 +396,8 @@ impl Popup {
                         }
                     })
                     .children(lines),
-            );
+            )
+            .children(fades(&choices, &scroll, &theme, window));
         // Over the whole window, so that a click outside only closes the menu and does nothing else.
         let outside = div().occlude().w(window.viewport_size().width).h(window.viewport_size().height).on_mouse_down(
             MouseButton::Left,
@@ -429,6 +431,29 @@ impl Popup {
                 .with_priority(2),
             )
     }
+}
+
+/// The most a list of choices grows before it scrolls: nine and a half lines, so that the half line
+/// under the fade says that more follow.
+const LIST: f32 = 4. + 9.5 * 28.;
+
+/// A long list fades out at an edge where it can still scroll, so the choices past it are not missed.
+/// Its height is counted rather than measured, so the fade is there from the first frame on.
+fn fades(choices: &[Choice], scroll: &ScrollHandle, theme: &Theme, window: &Window) -> impl Iterator<Item = gpui::Div> + use<> {
+    let tall: f32 = 8. + choices.iter().map(|choice| if choice.apart { 37. } else { 28. }).sum::<f32>();
+    let (offset, max) = (-scroll.offset().y, u((tall - LIST).max(0.)).to_pixels(window.rem_size()));
+    let edge = |top: bool| {
+        let (clear, raised) = (theme.raised.opacity(0.), theme.raised);
+        let (from, to) = if top { (raised, clear) } else { (clear, raised) };
+        div()
+            .absolute()
+            .left(px(1.))
+            .right(px(1.))
+            .h(u(16.))
+            .map(|el| if top { el.top(px(1.)).rounded_t(u(RADIUS - 1.)) } else { el.bottom(px(1.)).rounded_b(u(RADIUS - 1.)) })
+            .bg(gpui::linear_gradient(180., gpui::linear_color_stop(from, 0.), gpui::linear_color_stop(to, 1.)))
+    };
+    [(offset > px(0.5)).then(|| edge(true)), (max - offset > px(0.5)).then(|| edge(false))].into_iter().flatten()
 }
 
 /// A small level meter: a short bar that fills with the sound.
