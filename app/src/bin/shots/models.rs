@@ -3,7 +3,7 @@
 use crate::Studio;
 use gpui::{AnyWindowHandle, point, px};
 use speakup::{
-    state::{self, State},
+    state::{self, Allowed, Permission, Phase, State},
     theme::Theme,
     window_state::DEFAULT_SIZE,
 };
@@ -44,6 +44,9 @@ fn a_dozen(state: &mut State) {
 }
 
 pub fn draw(studio: &mut Studio) {
+    if studio.filter.is_empty() || studio.filter.contains("welcome") {
+        welcome(studio);
+    }
     if !studio.filter.is_empty() && !studio.filter.contains("models") {
         return;
     }
@@ -68,5 +71,53 @@ pub fn draw(studio: &mut Studio) {
         let small = studio.window(theme, (720., 480.));
         studio.set(a_dozen);
         studio.shot(small.into(), &format!("{look}-models-small"));
+    }
+}
+
+/// The first run, step by step.
+fn welcome(studio: &mut Studio) {
+    let first = |state: &mut State| {
+        a_dozen(state);
+        state.settings.welcomed = false;
+        state.settings.model = None;
+        state.engine = state::Engine::Empty;
+        state.allowed = Allowed::default();
+        state.models.iter_mut().for_each(|m| m.state = ModelState::Absent);
+    };
+    let ready = move |state: &mut State| {
+        first(state);
+        state.settings.model = Some(state.models[0].info.id.into());
+        state.models[0].state = ModelState::Ready;
+        state.engine = state::Engine::Ready;
+        state.allowed.microphone = Permission::Granted;
+    };
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        for (size, name) in [(DEFAULT_SIZE, "welcome"), ((720., 480.), "welcome-small")] {
+            let window: AnyWindowHandle = studio.window(theme, size).into();
+            studio.set(first);
+            studio.shot(window, &format!("{look}-{name}-1-pick"));
+            studio.set(|state| {
+                first(state);
+                state.models[0].state = ModelState::Downloading { done: 205_000_000, speed: 18_000_000 };
+                state.allowed.microphone = Permission::Denied;
+            });
+            studio.shot(window, &format!("{look}-{name}-2-loading"));
+            studio.set(ready);
+            studio.shot(window, &format!("{look}-{name}-3-ready"));
+            studio.set(|state| {
+                ready(state);
+                state.allowed.accessibility = Permission::Partial;
+                state.phase = Phase::Listening { since: std::time::Instant::now() };
+                state.level.set(0.7);
+                state.settled = "Hello, what are you doing? Are you ".into();
+                state.guess = "fine".into();
+            });
+            studio.shot(window, &format!("{look}-{name}-4-talking"));
+            studio.set(|state| {
+                state.settings.welcomed = false;
+                state.allowed.accessibility = Permission::Granted;
+            });
+            studio.shot(window, &format!("{look}-{name}-5-done"));
+        }
     }
 }

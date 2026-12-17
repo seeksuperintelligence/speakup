@@ -78,6 +78,15 @@ impl Doing {
             ModelState::Ready => Doing::Here,
         }
     }
+
+    /// The sentence when something is in the way.
+    pub fn wrong(self, info: &ModelInfo, model: &ModelState, state: &State) -> Option<SharedString> {
+        match (self, model, &state.engine) {
+            (Doing::Retry, ModelState::Failed { why, .. }, _) | (Doing::Broken, _, Engine::Failed(why)) => Some(why.clone().into()),
+            (Doing::NoRoom, ..) => Some(format!("Needs {}, {} free", size(info.bytes), space(state.free_bytes)).into()),
+            _ => None,
+        }
+    }
 }
 
 /// How much fits next to each other, from the window width and the zoom.
@@ -138,17 +147,7 @@ impl ModelsPage {
                 .filter(|m| m.info.kind == Kind::Speech && m.info.live == live)
                 .map(|m| {
                     let doing = Doing::of(m.info, &m.state, state, self.asking == Some(m.info.id));
-                    let wrong = match (&m.state, &state.engine) {
-                        (ModelState::Failed { why, .. }, _) | (_, Engine::Failed(why))
-                            if matches!(doing, Doing::Retry | Doing::Broken) =>
-                        {
-                            Some(why.clone().into())
-                        }
-                        _ if doing == Doing::NoRoom => {
-                            Some(format!("Needs {}, {} free", size(m.info.bytes), space(state.free_bytes)).into())
-                        }
-                        _ => None,
-                    };
+                    let wrong = doing.wrong(m.info, &m.state, state);
                     let in_use = state.settings.model.as_deref() == Some(m.info.id);
                     Line { info: m.info, state: m.state.clone(), doing, in_use, wrong, last: false }
                 })
