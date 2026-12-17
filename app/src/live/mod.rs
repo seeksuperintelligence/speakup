@@ -9,6 +9,7 @@ mod microphone;
 mod settings;
 mod talk;
 
+use crate::pages::settings::mics::watched;
 use crate::state::{Allowed, Backend, Command, Deleted, Engine as EngineState, Permission, Phase, Recorder, State};
 use anyhow::Result;
 use futures::{
@@ -389,17 +390,16 @@ impl Live {
         if !on {
             return;
         }
-        state.mic_levels = state.mics.iter().map(|mic| (mic.uid.clone(), Arc::default())).collect();
-        let levels: HashMap<_, _> = state.mic_levels.clone();
-        // Opening a Bluetooth headset lowers the quality of the music it plays, so it is only opened when
-        // it is the one in use anyway.
-        let chosen = state.settings.mic.resolve(&state.mics).map(|mic| mic.uid.clone());
-        let uids = state
+        // Opening a Bluetooth headset lowers the quality of the music it plays, and opening an iPhone takes
+        // that phone over, so those are only opened when they are the one in use anyway.
+        let uids: Vec<String> = state
             .mics
             .iter()
-            .filter(|mic| mic.connection != speakup_core::Connection::Bluetooth || Some(&mic.uid) == chosen.as_ref())
+            .filter(|mic| watched(mic, &state.settings.mic, &state.mics))
             .map(|mic| mic.uid.clone())
             .collect();
+        state.mic_levels = uids.iter().map(|uid| (uid.clone(), Arc::default())).collect();
+        let levels: HashMap<_, _> = state.mic_levels.clone();
         self.meters = Some(audio::Meters::start(uids, move |uid, level| {
             if let Some(slot) = levels.get(uid) {
                 slot.set(level);
