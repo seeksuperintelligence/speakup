@@ -21,3 +21,6 @@ fn in_a_hurry() {
     const USER_INTERACTIVE: u32 = 0x21;
     unsafe { pthread_set_qos_class_self_np(USER_INTERACTIVE, 0) };
 }
+
+#[cfg(test)]
+mod real;

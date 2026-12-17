@@ -128,6 +128,10 @@ impl Ax {
     pub fn boolean(&self, name: &str) -> AxResult<bool> {
         self.get(name)?.downcast::<CFBoolean>().map(|b| b.as_bool()).map_err(|_| WRONG_TYPE)
     }
+    #[cfg(test)]
+    pub fn press(&self) {
+        unsafe { self.0.perform_action(&CFString::from_static_str("AXPress")) };
+    }
     /// Start and length in UTF-16 units.
     pub fn range(&self, name: &str) -> AxResult<(usize, usize)> {
         let mut range = CFRange { location: 0, length: 0 };
