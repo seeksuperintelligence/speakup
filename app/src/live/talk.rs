@@ -364,7 +364,9 @@ impl Live {
                 if self.take(id).is_some() {
                     log::error!("the engine gave up: {why}");
                     self.keep_or_forget(id, state);
-                    self.problem(Problem::Other(why), state);
+                    // A crash in the middle of one dictation is not a model that failed to load.
+                    let problem = if why == speech::trouble::STOPPED { Problem::Stopped } else { Problem::Other(why) };
+                    self.problem(problem, state);
                 }
             }
             _ => {}

@@ -238,6 +238,7 @@ fn pills(studio: &mut Studio) {
         (Problem::MicrophoneNotAllowed, "pill-microphone-denied"),
         (Problem::AccessibilityNotAllowed, "pill-typing-denied"),
         (Problem::Password, "pill-password"),
+        (Problem::Stopped, "pill-stopped"),
         (Problem::Other("The speech model could not be loaded. Choose another one under Models, or download it again.".into()), "pill-other"),
     ] {
         studio.pill(Phase::Problem(problem), "", "", name);

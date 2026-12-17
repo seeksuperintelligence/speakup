@@ -143,6 +143,9 @@ pub enum Problem {
     AccessibilityNotAllowed,
     /// A password field: nothing is typed there and nothing is kept.
     Password,
+    /// The engine gave up in the middle of a dictation. The model itself loaded, and the next one may work.
+    Stopped,
+    /// The model could not be loaded or run at all.
     Other(String),
 }
 

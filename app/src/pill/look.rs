@@ -95,6 +95,7 @@ pub fn message(phase: &Phase) -> Option<Message> {
             }
             Problem::AccessibilityNotAllowed => (Icon::Type, true, "Typing is not allowed", Some(Button::AllowTyping)),
             Problem::Password => (Icon::Type, false, "Password field, nothing was typed", None),
+            Problem::Stopped => (Icon::Models, true, "The model stopped. Try again", None),
             // Only the speech engine reports these. The long reason is in the log.
             Problem::Other(_) => (Icon::Models, true, "The model did not load", Some(Button::ChooseModel)),
         },
@@ -141,6 +142,7 @@ mod tests {
             Problem::MicrophoneNotAllowed,
             Problem::AccessibilityNotAllowed,
             Problem::Password,
+            Problem::Stopped,
             Problem::Other(long),
         ] {
             let message = message(&Phase::Problem(problem)).unwrap();
