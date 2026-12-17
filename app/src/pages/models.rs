@@ -115,9 +115,9 @@ impl ModelsPage {
             .min_w_0()
             .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(info.name))
             .child(
-                // Its 14 px arrow stands 6 after the name; the 28 square around it may reach over the line.
+                // Its arrow's ink stands 6 after the name; the 28 square around it may reach over the line.
                 icon_button("page", Icon::ArrowOut, 14., "Open on Hugging Face", cx)
-                    .ml(u(-1.))
+                    .ml(u(-5.))
                     .my(u(-4.))
                     .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
             );
