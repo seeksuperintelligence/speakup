@@ -139,3 +139,27 @@ pub fn points_per_inch(display: DisplayId, cx: &App) -> Option<f32> {
     let millimetres = unsafe { CGDisplayScreenSize(u64::from(display) as u32) }.width as f32;
     (millimetres > 50.).then(|| width / (millimetres / 25.4))
 }
+
+/// The standard About panel, with the version and the one promise that matters.
+pub fn about() {
+    use objc2_app_kit::{NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionVersion, NSApplication};
+    use objc2_foundation::{NSDictionary, NSString};
+    let Some(main_thread) = MainThreadMarker::new() else { return };
+    let version = NSString::from_str(env!("CARGO_PKG_VERSION"));
+    let (build, promise) = (NSString::from_str(""), NSString::from_str("Nothing you say leaves this Mac."));
+    // SAFETY: the statics are AppKit's own keys; "Copyright" is the documented key for that line.
+    let keys: [&NSString; 3] =
+        unsafe { [NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionVersion, &NSString::from_str("Copyright")] };
+    let values: [&objc2::runtime::AnyObject; 3] = [&version, &build, &promise];
+    let options = NSDictionary::from_slices(&keys, &values);
+    let app = NSApplication::sharedApplication(main_thread);
+    // SAFETY: every value is an NSString, which is what these keys take.
+    unsafe { app.orderFrontStandardAboutPanelWithOptions(&options) };
+}
+
+/// The smallest size the user can make a window, in points.
+pub fn set_min_size(window: &Window, width: f32, height: f32) {
+    if let Some(ns_window) = ns_window(window) {
+        ns_window.setContentMinSize(NSSize::new(width as f64, height as f64));
+    }
+}

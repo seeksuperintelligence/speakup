@@ -127,9 +127,12 @@ impl MainWindow {
         window.focus(&search, cx);
     }
 
-    /// The traffic lights do not grow with the scale, so they are moved to the middle of the strip.
-    pub fn place_traffic_lights(window: &mut Window, cx: &App) {
-        window.set_traffic_light_position(traffic_lights(app::scale(cx)));
+    /// After cmd + or cmd -: the traffic lights stay in the middle of the strip, and the smallest
+    /// window grows and shrinks with everything else.
+    pub fn follow_scale(window: &mut Window, cx: &App) {
+        let scale = app::scale(cx);
+        window.set_traffic_light_position(traffic_lights(scale));
+        crate::mac::set_min_size(window, window_state::MIN_SIZE.0 * scale, window_state::MIN_SIZE.1 * scale);
     }
 
     fn tab(&self, section: Section, width: f32, cx: &mut Context<Self>) -> impl IntoElement {

@@ -22,7 +22,7 @@ actions!(
     speakup,
     [
         Quit, Hide, CloseWindow, Minimize, OpenWindow, GoModels, GoHistory, GoSettings, Find, FocusNext,
-        FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording, ShowModelsInFinder,
+        FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording, ShowModelsInFinder, About,
     ]
 );
 
@@ -65,6 +65,7 @@ fn zoom(by: Option<i32>, cx: &mut App) {
     if let Some(main) = shell(cx).read(cx).main {
         main.update(cx, |view, window, cx| {
             window.set_rem_size(px(rem));
+            MainWindow::follow_scale(window, cx);
             // Row heights changed, and the list remembers the old ones.
             view.history.read(cx).remeasure();
             cx.notify();
@@ -142,10 +143,13 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
     cx.on_action(|_: &ZoomOut, cx| zoom(Some(-1), cx));
     cx.on_action(|_: &ZoomReset, cx| zoom(None, cx));
     cx.on_action(|_: &ToggleRecording, cx| toggle(cx));
+    cx.on_action(|_: &About, _| crate::mac::about());
     cx.on_action(|_: &ShowModelsInFinder, cx| state::act(Command::ShowModelsInFinder, cx));
     cx.on_action(|_: &OpenWindow, cx| shell(cx).update(cx, |shell, cx| shell.open_main(true, cx)));
     cx.set_menus([
         Menu::new("SpeakUp").items([
+            MenuItem::action("About SpeakUp", About),
+            MenuItem::separator(),
             MenuItem::action("Settings…", GoSettings),
             MenuItem::separator(),
             MenuItem::action("Hide SpeakUp", Hide),
