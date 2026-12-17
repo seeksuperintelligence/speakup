@@ -2,7 +2,7 @@
 //! main panel, a rounded box inset from the window's edges, which holds the page.
 
 pub(crate) mod side;
-#[cfg(test)]
+#[cfg(all(test, feature = "shots"))]
 mod a11y_tests;
 
 use crate::{
