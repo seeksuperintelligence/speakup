@@ -244,7 +244,7 @@ impl Backend for Live {
 
             Command::Start => {
                 self.gesture.started_elsewhere();
-                self.start(state);
+                self.start(true, state);
             }
             Command::Stop => self.finish(state),
             Command::Cancel => self.cancel(state),

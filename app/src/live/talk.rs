@@ -49,6 +49,10 @@ pub struct Take {
     ending: bool,
     /// The engine has said its last word.
     all_heard: bool,
+    /// The pill and the sound know of it. A press of the key may still turn out to be Command-C.
+    shown: bool,
+    /// The microphone has started to give sound.
+    mic_on: bool,
 }
 
 /// Where the words go.
@@ -94,6 +98,9 @@ impl Live {
         match event {
             KeyEvent::Down => {
                 let act = self.gesture.down(state.settings.trigger, Instant::now());
+                if let Some(until) = self.gesture.waits_until() {
+                    self.later(until.saturating_duration_since(Instant::now()), Happened::Tick);
+                }
                 self.perform(act, state);
             }
             KeyEvent::Up => {
@@ -103,9 +110,9 @@ impl Live {
                 }
                 self.perform(act, state);
             }
-            // Option and a letter: that was a normal shortcut. Only while nothing was said yet.
+            // Option and a letter: that was a normal shortcut. Only while nothing was said or shown yet.
             KeyEvent::Interrupted => {
-                if self.listening().is_some_and(|take| take.heard().is_empty()) {
+                if self.listening().is_some_and(|take| !take.shown || take.heard().is_empty()) {
                     self.throw_away_newest(state);
                     self.fall_silent(state);
                 }
@@ -134,7 +141,9 @@ impl Live {
     pub(super) fn perform(&mut self, act: Act, state: &mut State) {
         match act {
             Act::Nothing => {}
-            Act::Start => self.start(state),
+            Act::Start => self.start(true, state),
+            Act::Listen => self.start(false, state),
+            Act::Show => self.show(state),
             Act::Finish => self.finish(state),
             Act::Drop => {
                 self.throw_away_newest(state);
@@ -157,12 +166,14 @@ impl Live {
         self.takes.last().is_some_and(|take| take.id == id)
     }
 
-    pub(super) fn start(&mut self, state: &mut State) {
+    pub(super) fn start(&mut self, shown: bool, state: &mut State) {
         if self.listening().is_some() {
             return;
         }
         let mic = match self.ready(state) {
             Ok(mic) => mic,
+            // Not for a press that may still turn out to be Command-C: `show` says it.
+            Err(problem) if !shown => return log::info!("cannot dictate yet: {problem:?}"),
             Err(problem) => return self.problem(problem, state),
         };
         // The one before may still wait for its last syllable. Its time is over now.
@@ -189,8 +200,12 @@ impl Live {
             },
             ending: false,
             all_heard: false,
+            shown,
+            mic_on: false,
         });
-        state.phase = Phase::Opening;
+        if shown {
+            state.phase = Phase::Opening;
+        }
         state.settled = SharedString::default();
         state.guess = SharedString::default();
         state.typing_live = false;
@@ -201,6 +216,26 @@ impl Live {
         self.later(LONGEST, Happened::TooLong(id));
         if let Some(keys) = &self.keys {
             keys.set_busy(true);
+        }
+    }
+
+    /// The key was held long enough to mean talking: the pill and the sound catch up.
+    fn show(&mut self, state: &mut State) {
+        let Some(take) = self.listening() else {
+            // Talking cannot work. Said now, when it is clear the key was meant.
+            if let Err(problem) = self.ready(state) {
+                self.problem(problem, state);
+            }
+            return;
+        };
+        if std::mem::replace(&mut take.shown, true) {
+            return;
+        }
+        if take.mic_on {
+            state.phase = Phase::Listening { since: take.started };
+            self.play(Tick::Start, state);
+        } else {
+            state.phase = Phase::Opening;
         }
     }
 
@@ -258,6 +293,10 @@ impl Live {
         let Some(take) = self.take(id).filter(|take| !take.ending) else { return };
         match event {
             audio::Event::Started => {
+                take.mic_on = true;
+                if !take.shown {
+                    return;
+                }
                 let since = take.started;
                 let again = matches!(state.phase, Phase::Listening { .. });
                 state.phase = Phase::Listening { since };
@@ -424,6 +463,7 @@ impl Live {
         self.gesture.reset();
         let Some(take) = self.listening() else { return };
         take.ending = true;
+        take.shown = true;
         take.entry.seconds = take.started.elapsed().as_secs_f32();
         let (id, opened) = (take.id, take.recording.is_some());
         state.phase = Phase::Finishing;
