@@ -48,7 +48,8 @@ pub struct Glow {
     screen: Cell<CGRect>,
     /// When the last light is gone.
     lit_until: f64,
-    caret_shown: bool,
+    /// When the glow at the cursor is gone; it only slides to the next place while it still shows.
+    caret_until: f64,
     /// Rehearsal only: keeps the panel just above this window instead of above everything.
     above: Option<isize>,
 }
@@ -94,7 +95,7 @@ impl Glow {
         caret.setShadowRadius(7.);
         caret.setShadowOffset(CGSize::new(0., 0.));
         root.addSublayer(&caret);
-        Glow { panel, root, caret, words: Vec::new(), screen: Cell::new(frame), lit_until: 0., caret_shown: false, above: None }
+        Glow { panel, root, caret, words: Vec::new(), screen: Cell::new(frame), lit_until: 0., caret_until: 0., above: None }
     }
 
     /// Lights a word that was just typed.
@@ -153,7 +154,7 @@ impl Glow {
         let rect = inset(rect, -3., -3.);
         let center = CGPoint::new(rect.origin.x + rect.size.width / 2., rect.origin.y + rect.size.height / 2.);
         let bounds = CGRect::new(CGPoint::new(0., 0.), rect.size);
-        let moving = self.caret_shown && self.caret.bounds().size == rect.size;
+        let moving = now < self.caret_until && self.caret.bounds().size == rect.size;
         CATransaction::begin();
         CATransaction::setDisableActions(!moving);
         CATransaction::setAnimationDuration(CARET_MOVE);
@@ -174,7 +175,7 @@ impl Glow {
             &fade(&[1., 1., 0.], &[0., CARET_HOLD / total, 1.], total),
             Some(&NSString::from_str("light")),
         );
-        self.caret_shown = true;
+        self.caret_until = now + total;
         self.lit(now + total);
     }
 
@@ -182,7 +183,7 @@ impl Glow {
     pub fn clear(&mut self) {
         self.drop_words();
         self.caret.removeAllAnimations();
-        self.caret_shown = false;
+        self.caret_until = 0.;
         self.lit_until = 0.;
         self.cancel_hide();
         self.panel.orderOut(None);
@@ -221,7 +222,7 @@ impl Glow {
         let screen = screens.iter().map(|screen| screen.frame()).find(|frame| contains(*frame, middle))?;
         if screen != self.screen.get() {
             self.drop_words();
-            self.caret_shown = false;
+            self.caret_until = 0.;
             self.panel.setFrame_display(screen, false);
             self.screen.set(screen);
             if let Some(screen) = screens.iter().find(|candidate| candidate.frame() == screen) {
