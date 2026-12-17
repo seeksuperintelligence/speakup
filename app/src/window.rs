@@ -227,7 +227,7 @@ impl MainWindow {
             .items_center()
             .justify_end()
             .h(u(TOP))
-            .pr(u(EDGE - 4.))
+            .pr(u(EDGE))
             // The tabs stand in the window's centre, whatever is at the sides.
             .child(div().absolute().top_0().bottom_0().left_0().right_0().flex().items_center().justify_center().child(self.tabs(window, cx)))
             .child(
