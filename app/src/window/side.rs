@@ -69,9 +69,12 @@ fn line(
     theme: &Theme,
 ) -> Stateful<Div> {
     let theme = *theme;
+    let (name, second) = (name.into(), second.into());
     div()
         .id(id)
         .role(gpui::Role::Button)
+        // What the two lines say, so a screen reader names the button as the eye reads it.
+        .aria_label(SharedString::from(format!("{name}, {second}")))
         .tab_index(0)
         .flex()
         .items_center()
@@ -115,9 +118,9 @@ fn line(
                         .when(!todo, |el| el.truncate())
                         .font_weight(MEDIUM)
                         .text_color(if todo { theme.accent_text } else { theme.text })
-                        .child(name.into()),
+                        .child(name),
                 )
-                .child(div().truncate().text_color(theme.text_2).child(second.into())),
+                .child(div().truncate().text_color(theme.text_2).child(second)),
         )
 }
 
