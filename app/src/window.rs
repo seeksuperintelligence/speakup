@@ -1,21 +1,21 @@
-//! The main window: our own title bar, the navigation, and one page at a time.
+//! The main window: a top strip with three centred tabs, one page in a centred column, and a footer.
+
+mod footer;
 
 use crate::{
     app,
-    assets::{Icon, icon},
-    pages::{history::HistoryPage, models::ModelsPage, settings::SettingsPage, welcome::WelcomePage},
-    state::{self, Phase},
-    theme::{ActiveTheme, MEDIUM, SIDEBAR_WIDTH, Theme, u},
-    widgets::{SNAPPY, focus_ring, key_cap},
+    pages::{history::HistoryPage, models::ModelsPage, settings::SettingsPage},
+    state,
+    theme::{ActiveTheme, FONT, MEDIUM, TOP, Theme, u},
+    widgets::{SNAPPY, focus_ring},
     window_state::{self, SavedWindow},
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable,
-    IntoElement, MouseButton, Pixels, Render, Role, SharedString, SpringAnimation, Subscription, Task,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, div,
-    ease_out_quint, point, prelude::*, px, size,
+    IntoElement, MouseButton, Pixels, Render, Role, SharedString, SpringAnimation, Subscription, Task, TextRun,
+    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, div, ease_out_quint,
+    font, point, prelude::*, px, size,
 };
-use speakup_core::Trigger;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,19 +28,11 @@ pub enum Section {
 impl Section {
     pub const ALL: [Section; 3] = [Section::Models, Section::History, Section::Settings];
 
-    fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Section::Models => "Models",
             Section::History => "History",
             Section::Settings => "Settings",
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            Section::Models => Icon::Models,
-            Section::History => Icon::History,
-            Section::Settings => Icon::Settings,
         }
     }
 }
@@ -50,9 +42,10 @@ pub struct MainWindow {
     pub models: Entity<ModelsPage>,
     pub history: Entity<HistoryPage>,
     pub settings: Entity<SettingsPage>,
-    pub welcome: Entity<WelcomePage>,
     focus_handle: FocusHandle,
     title_pressed: bool,
+    /// Grows when a tab is chosen with the keyboard: a new spring starts at its target, so the highlight jumps.
+    jumps: usize,
     saving: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -62,6 +55,12 @@ impl Focusable for MainWindow {
         self.focus_handle.clone()
     }
 }
+
+/// The tabs: 30 high, 14 at the sides, 2 apart.
+const TAB_HEIGHT: f32 = 30.;
+const TAB_SIDE: f32 = 14.;
+const TAB_GAP: f32 = 2.;
+const TAB_TEXT: f32 = 14.;
 
 impl MainWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -74,9 +73,9 @@ impl MainWindow {
             models: cx.new(|cx| ModelsPage::new(window, cx)),
             history: cx.new(|cx| HistoryPage::new(window, cx)),
             settings: cx.new(|cx| SettingsPage::new(window, cx)),
-            welcome: cx.new(|cx| WelcomePage::new(window, cx)),
             focus_handle,
             title_pressed: false,
+            jumps: 0,
             saving: None,
             _subs: vec![
                 cx.observe(&state::state(cx), |_, _, cx| cx.notify()),
@@ -114,13 +113,26 @@ impl MainWindow {
         }
     }
 
+    /// The same, from the keyboard: the highlight jumps instead of sliding.
+    fn jump(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        if self.section != section {
+            self.jumps += 1;
+        }
+        self.go(section, window, cx);
+    }
+
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Section::History, window, cx);
+        self.jump(Section::History, window, cx);
         let search = self.history.read(cx).search.focus_handle(cx);
         window.focus(&search, cx);
     }
 
-    fn nav_item(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The traffic lights do not grow with the scale, so they are moved to the middle of the strip.
+    pub fn place_traffic_lights(window: &mut Window, cx: &App) {
+        window.set_traffic_light_position(traffic_lights(app::scale(cx)));
+    }
+
+    fn tab(&self, section: Section, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let selected = self.section == section;
         div()
@@ -129,61 +141,74 @@ impl MainWindow {
             .aria_label(section.title())
             .aria_selected(selected)
             .tab_index(0)
-            .relative()
             .flex()
             .items_center()
-            .gap(u(9.))
-            .h(u(NAV_HEIGHT))
-            .px(u(10.))
-            .rounded(u(10.))
+            .justify_center()
+            .w(u(width))
+            .h(u(TAB_HEIGHT))
+            .rounded(u(8.))
+            .text_size(u(TAB_TEXT))
+            .line_height(u(20.))
             .font_weight(MEDIUM)
             .text_color(if selected { theme.text } else { theme.text_2 })
             .cursor_pointer()
             .hover(move |style| style.text_color(theme.text))
-            .active(move |style| style.opacity(0.7))
             .focus_visible(focus_ring(&theme))
-            .child(icon(section.icon(), 16.).text_color(if selected { theme.text } else { theme.text_2 }))
             .child(section.title())
+            // The strip under the tabs moves the window, so the press must not reach it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // Also the first click into a window in the background lands here.
             .on_click(cx.listener(move |this, _, window, cx| this.go(section, window, cx)))
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The tabs, centred in the window, with a highlight that slides to the chosen one.
+    fn tabs(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
+        let widths = Section::ALL.map(|section| text_width(section.title(), TAB_TEXT, window) + 2. * TAB_SIDE);
         let index = Section::ALL.iter().position(|section| *section == self.section).unwrap_or(0);
         div()
+            .relative()
             .flex()
-            .flex_col()
-            .flex_none()
-            .w(u(SIDEBAR_WIDTH))
-            .h_full()
-            .border_r_1()
-            .border_color(theme.sidebar_line)
-            .bg(theme.sidebar)
-            // Clear of the traffic lights. They do not grow with the zoom, so this is in pixels.
-            .pt(px(56.))
-            .px(u(8.))
+            .gap(u(TAB_GAP))
             .child(
                 div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(u(NAV_GAP))
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .h(u(NAV_HEIGHT))
-                            .rounded(u(10.))
-                            .bg(theme.selected)
-                            .with_spring("nav-highlight", SpringAnimation::new(SNAPPY).to(index as f32), |el, ix| {
-                                el.top(u(ix * (NAV_HEIGHT + NAV_GAP)))
-                            }),
-                    )
-                    .children(Section::ALL.map(|section| self.nav_item(section, cx).into_any_element())),
+                    .absolute()
+                    .top_0()
+                    .h(u(TAB_HEIGHT))
+                    .rounded(u(8.))
+                    .bg(theme.selected)
+                    .with_spring(("tab-highlight", self.jumps), SpringAnimation::new(SNAPPY).to(index as f32), move |el, at| {
+                        let (left, width) = crate::widgets::between_gaps(&widths, TAB_GAP, at);
+                        el.left(u(left)).w(u(width))
+                    }),
             )
-            .child(div().flex_1())
-            .child(shortcut_line(cx))
+            .children(Section::ALL.into_iter().zip(widths).map(|(section, width)| self.tab(section, width, cx).into_any_element()).collect::<Vec<_>>())
+    }
+
+    /// The strip at the top: it moves the window, and a double click zooms it as set in System Settings.
+    fn top(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("top")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(u(TOP))
+            .w_full()
+            .child(self.tabs(window, cx))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = true))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
+            .on_mouse_move(cx.listener(|this, _, window, _| {
+                if std::mem::take(&mut this.title_pressed) {
+                    window.start_window_move();
+                }
+            }))
+            .on_click(|event, window, _| {
+                if event.click_count() == 2 {
+                    window.titlebar_double_click();
+                }
+            })
     }
 
     fn page(&self) -> AnyElement {
@@ -195,114 +220,90 @@ impl MainWindow {
     }
 }
 
-/// The key to hold, at the bottom of the sidebar. It goes down when the real one does.
-pub fn shortcut_line(cx: &App) -> impl IntoElement {
-    let theme = *cx.theme();
-    let state = state::state(cx).read(cx);
-    let shortcut = &state.settings.shortcut;
-    let listening = matches!(state.phase, Phase::Opening | Phase::Listening { .. });
-    let hint = match state.settings.trigger {
-        _ if state.in_use().is_none() => "Get a model first",
-        Trigger::Hold => "Hold to talk",
-        Trigger::Press => "Press to talk",
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(u(10.))
-        .h(u(56.))
-        .px(u(4.))
-        .line_height(u(18.))
-        .child(key_cap(shortcut.symbol(), listening, &theme))
-        .child(
-            div()
-                .min_w_0()
-                .child(div().font_weight(MEDIUM).truncate().child(SharedString::from(shortcut.label())))
-                .child(div().text_color(theme.text_2).truncate().child(hint)),
-        )
+/// Where the traffic lights go at a scale: 20 from the left, centred in the strip. They are 14 high.
+fn traffic_lights(scale: f32) -> gpui::Point<Pixels> {
+    point(px(20.), px((TOP * scale / 2. - 7.).round()))
 }
 
-const NAV_HEIGHT: f32 = 32.;
-const NAV_GAP: f32 = 2.;
+/// How wide a line of text in the medium weight is, in design pixels.
+fn text_width(text: &'static str, size: f32, window: &mut Window) -> f32 {
+    let rem = f32::from(window.rem_size());
+    let run = TextRun {
+        len: text.len(),
+        font: gpui::Font { weight: MEDIUM, ..font(FONT) },
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(SharedString::from(text), u(size).to_pixels(px(rem)), &[run], None);
+    // Rounded up, so the label never touches the highlight's edge.
+    (f32::from(line.width) * crate::theme::BASE_REM / rem).ceil()
+}
 
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let title = self.section.title();
-        let welcome = !state::state(cx).read(cx).settings.welcomed;
         div()
             .id("main")
             .track_focus(&self.focus_handle)
             .key_context("Main")
             .size_full()
-            .relative()
             .flex()
+            .flex_col()
+            .bg(theme.bg)
+            .font_family(FONT)
             .text_color(theme.text)
-            .text_size(u(14.))
+            .text_size(u(15.))
             .line_height(u(20.))
-            .on_action(cx.listener(|this, _: &app::GoModels, window, cx| this.go(Section::Models, window, cx)))
-            .on_action(cx.listener(|this, _: &app::GoHistory, window, cx| this.go(Section::History, window, cx)))
-            .on_action(cx.listener(|this, _: &app::GoSettings, window, cx| this.go(Section::Settings, window, cx)))
+            .on_action(cx.listener(|this, _: &app::GoModels, window, cx| this.jump(Section::Models, window, cx)))
+            .on_action(cx.listener(|this, _: &app::GoHistory, window, cx| this.jump(Section::History, window, cx)))
+            .on_action(cx.listener(|this, _: &app::GoSettings, window, cx| this.jump(Section::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &app::Find, window, cx| this.find(window, cx)))
             .on_action(|_: &app::FocusNext, window, cx| window.focus_next(cx))
             .on_action(|_: &app::FocusPrev, window, cx| window.focus_prev(cx))
             .on_action(|_: &app::Minimize, window, _| window.minimize_window())
             .on_action(|_: &app::CloseWindow, window, _| window.remove_window())
-            .when(welcome, |el| el.child(self.welcome.clone()))
-            .when(!welcome, |el| {
-                el.child(self.sidebar(cx)).child(
-                    div().flex_1().min_w_0().h_full().bg(theme.bg).child(
-                        div().size_full().child(self.page()).with_animation(
-                            // A new id for each page starts the fade again.
-                            SharedString::from(title),
-                            Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
-                            |el, t| el.opacity(t),
-                        ),
-                    ),
-                )
-            })
-            // The strip that drags the window lies over the top of both columns.
+            .child(self.top(window, cx))
             .child(
-                div()
-                    .id("title-bar")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(u(SIDEBAR_WIDTH))
-                    .h(px(50.))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = true))
-                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
-                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.title_pressed = false))
-                    .on_mouse_move(cx.listener(|this, _, window, _| {
-                        if std::mem::take(&mut this.title_pressed) {
-                            window.start_window_move();
-                        }
-                    }))
-                    .on_click(|event, window, _| {
-                        if event.click_count() == 2 {
-                            window.titlebar_double_click(); // zoom or minimise, as set in System Settings
-                        }
-                    }),
+                div().flex_1().min_h_0().child(
+                    div().size_full().child(self.page()).with_animation(
+                        // A new id for each page starts the fade again.
+                        SharedString::from(title),
+                        Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                        |el, t| el.opacity(t),
+                    ),
+                ),
             )
+            .child(footer::footer(window, cx))
     }
 }
 
-/// Opens the window where it was last time.
+/// Opens the window where it was last time, at the scale that suits its display.
 pub fn open(focus: bool, cx: &mut App) -> Task<anyhow::Result<WindowHandle<MainWindow>>> {
-    let (display_id, bounds): (_, Bounds<Pixels>) = window_state::restore(cx);
+    let automatic = |display: Option<gpui::DisplayId>, cx: &App| {
+        window_state::automatic_scale(display.and_then(|display| crate::mac::points_per_inch(display, cx)))
+    };
+    let (display_id, bounds): (_, Bounds<Pixels>) = window_state::restore(
+        |display, cx| state::state(cx).read(cx).settings.zoom.unwrap_or_else(|| automatic(display, cx)),
+        cx,
+    );
+    let auto = automatic(display_id.or_else(|| cx.primary_display().map(|display| display.id())), cx);
+    cx.set_global(app::AutoScale(auto));
+    let scale = app::scale(cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id,
         titlebar: Some(TitlebarOptions {
             title: Some("SpeakUp".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(20.), px(21.))),
+            traffic_light_position: Some(traffic_lights(scale)),
         }),
         // We drag the window ourselves; AppKit then does not hold back clicks near the top edge.
         app_owns_titlebar_drag: true,
-        window_min_size: Some(size(px(window_state::MIN_SIZE.0), px(window_state::MIN_SIZE.1))),
-        window_background: WindowBackgroundAppearance::Blurred,
+        window_min_size: Some(size(px(window_state::MIN_SIZE.0 * scale), px(window_state::MIN_SIZE.1 * scale))),
+        window_background: WindowBackgroundAppearance::Opaque,
         focus,
         ..Default::default()
     };

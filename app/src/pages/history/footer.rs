@@ -5,7 +5,7 @@ use crate::{
     assets::Icon,
     pages::{label, row},
     state::{self, Command},
-    theme::{ActiveTheme, AXIS_GAP, MARGIN_WIDTH, PAGE_LEFT, PAGE_RIGHT, SIDEBAR_WIDTH, u},
+    theme::{ActiveTheme, u},
     widgets::{Button, ButtonKind, Segments},
 };
 use gpui::{
@@ -76,7 +76,7 @@ impl HistoryPage {
         let margin = div().line_height(u(18.)).child(self.title(cx)).child(div().text_color(theme.text_3).truncate().child(self.numbers()));
         // In design pixels: less of them when the window is small or the text is large.
         let room = window.viewport_size().width / window.rem_size() * 16.
-            - (SIDEBAR_WIDTH + PAGE_LEFT + MARGIN_WIDTH + AXIS_GAP + PAGE_RIGHT);
+            - (32. + 150. + 14. + 32.);
         let content = if self.asking == Asking::Nothing { self.choices(room, cx) } else { self.question(cx) };
         row(margin, content)
             .relative()

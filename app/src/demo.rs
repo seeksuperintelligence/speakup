@@ -19,7 +19,6 @@ pub struct Demo {
 
 pub fn backend() -> (Settings, Box<dyn Backend>) {
     let settings = Settings {
-        welcomed: std::env::var_os("SPEAKUP_WELCOME").is_none(),
         model: Some(CATALOG[0].id.into()),
         ..Settings::default()
     };

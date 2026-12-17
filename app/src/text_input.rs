@@ -589,7 +589,8 @@ impl Element for Line {
 
         // Scroll just enough to keep the caret inside.
         let caret = if input.text.is_empty() { px(0.) } else { line.x_for_index(input.cursor()) };
-        let room = bounds.size.width - px(2.);
+        // Never below zero, or a field squeezed to nothing would ask for an empty range.
+        let room = (bounds.size.width - px(2.)).max(px(0.));
         let widest = if input.text.is_empty() { px(0.) } else { (line.width() - room).max(px(0.)) };
         let scroll = input.scroll.clamp((caret - room).max(px(0.)), caret.max(px(0.))).min(widest);
 

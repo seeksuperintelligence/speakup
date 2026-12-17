@@ -4,7 +4,7 @@ use super::{HistoryPage, when};
 use crate::{
     assets::{Icon, icon},
     state,
-    theme::{ActiveTheme, AXIS_GAP, MARGIN_WIDTH, MEDIUM, SERIF, u},
+    theme::{ActiveTheme, MEDIUM, u},
 };
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, FontFeatures, HighlightStyle, Hsla, IntoElement, Role,
@@ -47,7 +47,7 @@ impl HistoryPage {
             .child(waveform(&entry.levels, entry.seconds));
         let margin = div()
             .flex_none()
-            .w(u(MARGIN_WIDTH))
+            .w(u(150.))
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .child(
                 div()
@@ -70,7 +70,7 @@ impl HistoryPage {
 
         let words = div()
             .max_w(u(620.)) // longer lines are hard to read
-            .font_family(SERIF)
+            .font_family(crate::theme::FONT)
             .text_size(u(16.))
             .line_height(u(24.))
             .text_color(theme.text);
@@ -117,7 +117,7 @@ impl HistoryPage {
             .aria_selected(lit)
             .group("entry")
             .flex()
-            .gap(u(AXIS_GAP))
+            .gap(u(14.))
             .pl(u(12.))
             .pr(u(10.))
             .pt(u(10.))

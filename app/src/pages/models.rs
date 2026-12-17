@@ -7,7 +7,7 @@ use crate::{
     assets::{Icon, icon},
     pages::{group, header, row, size},
     state::{self, Command, Engine, State},
-    theme::{ActiveTheme, BASE_REM, MEDIUM, PAGE_LEFT, PAGE_RIGHT, RADIUS, SIDEBAR_WIDTH, Theme, u},
+    theme::{ActiveTheme, BASE_REM, MEDIUM, RADIUS, Theme, u},
     widgets::{Button, ButtonKind, SMOOTH, Scrollbar, focus_ring, tip},
 };
 use gpui::{
@@ -97,7 +97,7 @@ struct Look {
 
 impl Look {
     fn of(window: &Window) -> Self {
-        let width = window.viewport_size().width / window.rem_size() * BASE_REM - SIDEBAR_WIDTH;
+        let width = window.viewport_size().width / window.rem_size() * BASE_REM ;
         Self { narrow: width < 600., stacked: width < 540. }
     }
 }
@@ -204,8 +204,8 @@ impl ModelsPage {
             .child(
                 div()
                     .absolute()
-                    .left(u(PAGE_LEFT))
-                    .right(u(PAGE_RIGHT))
+                    .left(u(32.))
+                    .right(u(32.))
                     .bottom_0()
                     .h(px(2.))
                     .child(progress_line(info, &line.state, line.doing, !line.last, &theme)),

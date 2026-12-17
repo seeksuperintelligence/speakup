@@ -39,7 +39,7 @@ impl Backend for Notes {
 fn page(cx: &mut TestAppContext) -> (WindowHandle<MainWindow>, Asked) {
     let asked = Asked::default();
     let many = CATALOG.iter().find(|model| model.languages.len() > 1).expect("a model with many languages");
-    let settings = Settings { welcomed: true, model: Some(many.id.into()), ..Settings::default() };
+    let settings = Settings { model: Some(many.id.into()), ..Settings::default() };
     cx.update(|cx| app::init(settings, Box::new(Notes(asked.clone())), cx));
     let window = cx.open_window(size(px(780.), px(1200.)), MainWindow::new);
     window

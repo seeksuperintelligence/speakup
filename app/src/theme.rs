@@ -1,6 +1,6 @@
 //! Colours and sizes, kept in a GPUI global so every view can read them with `cx.theme()`.
 //!
-//! One rule for type: the app speaks SF Pro, the user's own words are set in New York.
+//! One typeface everywhere, SF Pro, in two sizes: 15/20 for everything, 13/18 for group headings and the footer.
 
 use gpui::{App, FontWeight, Global, Hsla, Rems, WindowAppearance, rems, rgb, rgba};
 
@@ -9,11 +9,6 @@ pub struct Theme {
     pub dark: bool,
     /// Behind the page.
     pub bg: Hsla,
-    /// Over the blurred desktop, behind the navigation.
-    pub sidebar: Hsla,
-    pub sidebar_line: Hsla,
-    /// The same for the wide left half of the first run page.
-    pub welcome: Hsla,
     /// Popups and tooltips.
     pub raised: Hsla,
     pub text: Hsla,
@@ -27,7 +22,7 @@ pub struct Theme {
     pub fill_active: Hsla,
     /// Fields, the track of a segmented control, the row under the pointer.
     pub fill_2: Hsla,
-    /// The selected item in the navigation.
+    /// The selected tab.
     pub selected: Hsla,
     /// The moving part of a segmented control.
     pub thumb: Hsla,
@@ -51,10 +46,7 @@ impl Theme {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: rgb(0x151517).into(),
-            sidebar: rgba(0x19191bd6).into(),
-            sidebar_line: rgba(0xffffff12).into(),
-            welcome: rgba(0x19191bc2).into(),
+            bg: rgb(0x161617).into(),
             raised: rgb(0x2c2c2e).into(),
             text: rgb(0xf9fafb).into(),
             text_2: rgb(0xcfd3d6).into(),
@@ -81,9 +73,6 @@ impl Theme {
         Self {
             dark: false,
             bg: rgb(0xffffff).into(),
-            sidebar: rgba(0xf6f7f9d6).into(),
-            sidebar_line: rgba(0x0f111517).into(),
-            welcome: rgba(0xf6f7f9b8).into(),
             raised: rgb(0xffffff).into(),
             text: rgb(0x0f1115).into(),
             text_2: rgb(0x3a3e45).into(),
@@ -138,15 +127,24 @@ pub const BASE_REM: f32 = 16.;
 /// the medium face as 530, and the CSS rule for 500 then prefers thinner faces. Asking for 530 works.
 pub const MEDIUM: FontWeight = FontWeight(530.);
 
-/// The font of the user's own words.
-/// The dot is part of the name: macOS hides this family from font menus. `app::init` loads it.
-pub const SERIF: &str = ".New York";
+/// The one typeface: SF Pro, as the system names it.
+pub const FONT: &str = ".SystemUIFont";
 
-/// Every page shares one axis: a margin column, then the content.
-pub const MARGIN_WIDTH: f32 = 172.;
-pub const AXIS_GAP: f32 = 14.;
-pub const PAGE_LEFT: f32 = 24.;
-pub const PAGE_RIGHT: f32 = 22.;
-pub const SIDEBAR_WIDTH: f32 = 152.;
+/// The size of the window at scale 1, and the smallest it may get.
+pub const WINDOW: (f32, f32) = (720., 560.);
+pub const WINDOW_MIN: (f32, f32) = (640., 480.);
+/// The strip at the top with the traffic lights and the tabs.
+pub const TOP: f32 = 52.;
+/// Where the content of a page starts, from the top of the window.
+pub const CONTENT_TOP: f32 = 76.;
+/// Every page is one column this wide at most, centred in the window.
+pub const COLUMN: f32 = 544.;
+/// The least room left and right of the column in a narrow window.
+pub const COLUMN_SIDE: f32 = 32.;
+/// The line at the bottom with the microphone and the key.
+pub const FOOTER: f32 = 48.;
+pub const FOOTER_SIDE: f32 = 20.;
+/// A setting: label left, control right.
+pub const ROW: f32 = 48.;
 /// Corner of buttons, fields and segmented controls.
-pub const RADIUS: f32 = 10.;
+pub const RADIUS: f32 = 8.;

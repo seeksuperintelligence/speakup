@@ -2,7 +2,7 @@
 
 mod cleanup;
 mod languages;
-pub mod menu;
+
 pub mod mics;
 mod permissions;
 mod recorder;
@@ -14,7 +14,7 @@ use crate::{
     assets::{Icon, icon},
     pages::{header, label, row},
     state::{self, Command, State},
-    theme::{ActiveTheme, PAGE_LEFT, PAGE_RIGHT, u},
+    theme::{ActiveTheme, u},
     widgets::{Button, Scrollbar, Segments, Toggle},
     window::{MainWindow, Section},
 };
@@ -22,7 +22,7 @@ use gpui::{
     AnyElement, App, Context, Div, Entity, IntoElement, Render, ScrollHandle, SharedString, Subscription, Window, div,
     prelude::*, px,
 };
-use menu::{Choice, Popup};
+use crate::widgets::{Choice, Popup};
 use mics::MicList;
 use speakup_core::{Cleanup, Trigger};
 use words::WordsEditor;
@@ -245,7 +245,7 @@ fn tall(name: &'static str, content: impl IntoElement) -> Div {
 
 /// Between two groups. It lies on the axis, like everything else.
 fn hairline(cx: &App) -> Div {
-    div().flex_none().h(px(1.)).my(u(9.)).ml(u(PAGE_LEFT)).mr(u(PAGE_RIGHT)).bg(cx.theme().line)
+    div().flex_none().h(px(1.)).my(u(9.)).ml(u(32.)).mr(u(32.)).bg(cx.theme().line)
 }
 
 /// A small icon in front of a word.

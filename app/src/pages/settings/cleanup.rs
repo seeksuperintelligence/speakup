@@ -1,6 +1,6 @@
 //! One sentence that shows what each level of cleanup does, set like the user's own words.
 
-use crate::theme::{ActiveTheme, SERIF, Theme, u};
+use crate::theme::{ActiveTheme, Theme, u};
 use gpui::{App, HighlightStyle, IntoElement, StrikethroughStyle, StyledText, div, prelude::*, px};
 use speakup_core::Cleanup;
 use std::ops::Range;
@@ -37,7 +37,7 @@ pub fn sample(level: Cleanup, cx: &App) -> impl IntoElement + use<> {
         ..Default::default()
     };
     div()
-        .font_family(SERIF)
+        .font_family(crate::theme::FONT)
         .text_size(u(16.))
         .line_height(u(24.))
         .child(StyledText::new(text).with_highlights(removed.into_iter().map(|range| (range, gone))))

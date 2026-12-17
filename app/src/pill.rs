@@ -11,7 +11,7 @@ use crate::{
     assets::icon,
     mac,
     state::{self, Phase},
-    theme::{MEDIUM, SERIF},
+    theme::MEDIUM,
 };
 use anyhow::{Context as _, Result};
 use gpui::{
@@ -377,7 +377,7 @@ impl PillView {
         let text: SharedString = format!("{settled}{guess}").into();
         let run = |len, color| TextRun {
             len,
-            font: font(SERIF),
+            font: font(crate::theme::FONT),
             color,
             background_color: None,
             underline: None,

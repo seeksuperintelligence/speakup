@@ -13,6 +13,11 @@ use gpui::{
 };
 use gpui::AnimationExt as _;
 
+mod menu;
+mod ring;
+pub use menu::{Choice, Opens, Popup, meter};
+pub use ring::progress_ring;
+
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// Quick and without wobble: damping ratio just under 1.
@@ -523,6 +528,12 @@ impl RenderOnce for Segments {
                     .when_some(on_change, |el, f| el.on_click(move |_, window, cx| f(&ix, window, cx)))
             }))
     }
+}
+
+/// The same for choices that stand `gap` apart, such as the tabs.
+pub fn between_gaps(widths: &[f32], gap: f32, at: f32) -> (f32, f32) {
+    let (left, width) = between(widths, at);
+    (left + gap * at.clamp(-0.2, widths.len().saturating_sub(1) as f32), width)
 }
 
 /// Left edge and width at a position between two choices: 1.5 is half way from the second to the third.

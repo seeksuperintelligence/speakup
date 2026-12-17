@@ -119,3 +119,23 @@ pub fn fit_on_display(bounds: Bounds<Pixels>, display: DisplayId, cx: &App) -> B
     let y = bounds.origin.y.clamp(visible.top(), (visible.bottom() - wanted.height).max(visible.top()));
     Bounds::new(point(x.max(px(0.)), y), wanted)
 }
+
+#[repr(C)]
+struct CGSize {
+    width: f64,
+    height: f64,
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    /// The physical size of a display in millimetres, or zero when the display does not tell.
+    fn CGDisplayScreenSize(display: u32) -> CGSize;
+}
+
+/// How many points of the display make an inch on the glass. GPUI's display id is the CGDirectDisplayID.
+pub fn points_per_inch(display: DisplayId, cx: &App) -> Option<f32> {
+    let width = f32::from(cx.find_display(display)?.bounds().size.width);
+    // SAFETY: a plain query that accepts any id and answers zero for unknown ones.
+    let millimetres = unsafe { CGDisplayScreenSize(u64::from(display) as u32) }.width as f32;
+    (millimetres > 50.).then(|| width / (millimetres / 25.4))
+}

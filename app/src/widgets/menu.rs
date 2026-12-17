@@ -1,32 +1,48 @@
 //! A button that opens a list of choices, the way popup menus work on the Mac: arrows, Enter, Esc,
-//! typing the first letters, and a click anywhere else closes it.
+//! typing the first letters, and a click anywhere else closes it. It opens below its button, or above
+//! it where there is no room below (the footer).
 
 use crate::{
     assets::{Icon, icon},
-    theme::{ActiveTheme, RADIUS, u},
+    state::Level,
+    theme::{ActiveTheme, RADIUS, Theme, u},
     widgets::focus_ring,
 };
 use gpui::{
-    App, BoxShadow, Context, ElementId, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton, RenderOnce, Role,
-    ScrollHandle, SharedString, Subscription, Window, anchored, deferred, div, point, prelude::*, px,
+    Anchor, AnyElement, App, BoxShadow, Context, ElementId, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
+    RenderOnce, Role, ScrollHandle, SharedString, Subscription, Window, anchored, deferred, div, point, prelude::*, px,
 };
 use std::{
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 type OnChange = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type OnOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct Choice {
     name: SharedString,
     /// A few quiet words on the right.
     detail: SharedString,
+    /// A small live meter on the right, for inputs.
+    level: Option<Arc<Level>>,
+    /// A gap above it sets it apart from the ones before, like "Delete everything".
+    apart: bool,
 }
 
 impl Choice {
     pub fn new(name: impl Into<SharedString>, detail: impl Into<SharedString>) -> Self {
-        Self { name: name.into(), detail: detail.into() }
+        Self { name: name.into(), detail: detail.into(), level: None, apart: false }
+    }
+    pub fn level(mut self, level: Arc<Level>) -> Self {
+        self.level = Some(level);
+        self
+    }
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
+        self
     }
 
     /// The choice starts with what was typed, in either of its two names.
@@ -35,22 +51,79 @@ impl Choice {
     }
 }
 
+/// Where the list appears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opens {
+    #[default]
+    Down,
+    Up,
+}
+
+/// How the button looks.
+enum Look {
+    /// A filled button with the name and up and down arrows.
+    Button,
+    /// Only the name and a chevron, for the right side of a setting row.
+    Quiet,
+    /// Whatever the caller drew, such as the microphone in the footer.
+    Custom(AnyElement),
+}
+
 #[derive(IntoElement)]
 pub struct Popup {
     id: ElementId,
     label: SharedString,
     choices: Vec<Choice>,
     selected: usize,
+    opens: Opens,
+    right: bool,
+    look: Look,
     on_change: Option<OnChange>,
+    on_open: Option<OnOpen>,
 }
 
 impl Popup {
     /// `label` is for VoiceOver: what is being chosen.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, choices: Vec<Choice>, selected: usize) -> Self {
-        Self { id: id.into(), label: label.into(), choices, selected, on_change: None }
+        Self {
+            id: id.into(),
+            label: label.into(),
+            choices,
+            selected,
+            opens: Opens::Down,
+            right: false,
+            look: Look::Button,
+            on_change: None,
+            on_open: None,
+        }
     }
+    pub fn opens(mut self, opens: Opens) -> Self {
+        self.opens = opens;
+        self
+    }
+    /// The list lines up with the right edge of the button, for controls on the right of a row.
+    pub fn align_right(mut self) -> Self {
+        self.right = true;
+        self
+    }
+    /// The chosen name and a chevron, without a button around them.
+    pub fn quiet(mut self) -> Self {
+        self.look = Look::Quiet;
+        self
+    }
+    /// Draws the button with this content instead of the chosen name.
+    pub fn trigger(mut self, content: impl IntoElement) -> Self {
+        self.look = Look::Custom(content.into_any_element());
+        self
+    }
+    /// Only called when the choice is another one than the selected.
     pub fn on_change(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
+        self
+    }
+    /// The list opened (`true`) or closed, for example to start and stop live meters.
+    pub fn on_open(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open = Some(Rc::new(f));
         self
     }
 }
@@ -62,6 +135,7 @@ struct Open {
     list: FocusHandle,
     scroll: ScrollHandle,
     typed: (String, Instant),
+    on_open: Option<OnOpen>,
     _blur: Subscription,
 }
 
@@ -69,8 +143,10 @@ impl Open {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.focus_handle();
         // The keyboard went somewhere else, for example with Tab.
-        let _blur = cx.on_blur(&list, window, |this: &mut Self, _, cx| {
-            this.at = None;
+        let _blur = cx.on_blur(&list, window, |this: &mut Self, window, cx| {
+            if this.at.take().is_some() {
+                this.tell(false, window, cx);
+            }
             cx.notify();
         });
         Self {
@@ -79,11 +155,22 @@ impl Open {
             list,
             scroll: ScrollHandle::new(),
             typed: (String::new(), Instant::now()),
+            on_open: None,
             _blur,
         }
     }
 
+    /// Tells the owner after this frame: it may change the state that is being drawn.
+    fn tell(&self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(f) = self.on_open.clone() {
+            window.defer(cx, move |window, cx| f(open, window, cx));
+        }
+    }
+
     fn open(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.at.is_none() {
+            self.tell(true, window, cx);
+        }
         self.at = Some(at);
         self.typed.0.clear();
         self.scroll.scroll_to_item(at);
@@ -92,7 +179,9 @@ impl Open {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.at = None;
+        if self.at.take().is_some() {
+            self.tell(false, window, cx);
+        }
         window.focus(&self.button, cx);
         cx.notify();
     }
@@ -140,51 +229,61 @@ impl Open {
 }
 
 impl RenderOnce for Popup {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
         let open = window.use_keyed_state((self.id.clone(), "open"), cx, Open::new);
+        let on_open = self.on_open.take();
+        open.update(cx, |open, _| open.on_open = on_open);
         let at = open.read(cx).at;
         let button = open.read(cx).button.clone();
         let selected = self.selected.min(self.choices.len().saturating_sub(1));
         let name = self.choices.get(selected).map(|choice| choice.name.clone()).unwrap_or_default();
-        div()
-            .relative()
-            .flex_none()
-            .child(
-                div()
-                    .id(self.id.clone())
-                    .role(Role::Button)
-                    .aria_label(SharedString::from(format!("{}, {name}", self.label)))
-                    .aria_expanded(at.is_some())
-                    .track_focus(&button)
-                    .flex()
-                    .items_center()
-                    .gap(u(10.))
-                    .h(u(30.))
-                    .pl(u(11.))
-                    .pr(u(8.))
-                    .rounded(u(RADIUS))
-                    .bg(if at.is_some() { theme.fill_hover } else { theme.fill })
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(theme.fill_hover))
-                    .focus_visible(focus_ring(&theme))
-                    .child(name)
-                    .child(icon(Icon::UpDown, 16.).text_color(theme.text_3))
-                    .on_click({
-                        let open = open.clone();
-                        move |_, window, cx| open.update(cx, |open, cx| open.open(selected, window, cx))
-                    })
-                    .on_key_down({
-                        let open = open.clone();
-                        move |event, window, cx| {
-                            if matches!(event.keystroke.key.as_str(), "up" | "down") {
-                                open.update(cx, |open, cx| open.open(selected, window, cx));
-                                cx.stop_propagation();
-                            }
-                        }
-                    }),
-            )
-            .children(at.map(|at| self.list(at, selected, open, window, cx)))
+        let look = std::mem::replace(&mut self.look, Look::Quiet);
+        let trigger = div()
+            .id(self.id.clone())
+            .role(Role::Button)
+            .aria_label(SharedString::from(format!("{}, {name}", self.label)))
+            .aria_expanded(at.is_some())
+            .track_focus(&button)
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .focus_visible(focus_ring(&theme))
+            .on_click({
+                let open = open.clone();
+                move |_, window, cx| open.update(cx, |open, cx| open.open(selected, window, cx))
+            })
+            .on_key_down({
+                let open = open.clone();
+                move |event, window, cx| {
+                    if matches!(event.keystroke.key.as_str(), "up" | "down") {
+                        open.update(cx, |open, cx| open.open(selected, window, cx));
+                        cx.stop_propagation();
+                    }
+                }
+            });
+        let trigger = match look {
+            Look::Button => trigger
+                .gap(u(10.))
+                .h(u(30.))
+                .pl(u(11.))
+                .pr(u(8.))
+                .rounded(u(RADIUS))
+                .bg(if at.is_some() { theme.fill_hover } else { theme.fill })
+                .hover(move |style| style.bg(theme.fill_hover))
+                .child(name)
+                .child(icon(Icon::UpDown, 16.).text_color(theme.text_3)),
+            Look::Quiet => trigger
+                .gap(u(6.))
+                .h(u(30.))
+                .rounded(u(RADIUS))
+                .text_color(if at.is_some() { theme.text } else { theme.text_2 })
+                .hover(move |style| style.text_color(theme.text))
+                .child(name)
+                .child(icon(Icon::ChevronDown, 16.).text_color(theme.text_3)),
+            Look::Custom(content) => trigger.rounded(u(6.)).child(content),
+        };
+        div().relative().flex_none().child(trigger).children(at.map(|at| self.list(at, selected, open, window, cx)))
     }
 }
 
@@ -204,7 +303,7 @@ impl Popup {
         let lines = choices.iter().enumerate().map(|(ix, choice)| {
             let (open, choose) = (open.clone(), choose.clone());
             let here = ix == at;
-            div()
+            let line = div()
                 .id(("choice", ix))
                 .role(Role::ListBoxOption)
                 .aria_label(choice.name.clone())
@@ -235,6 +334,7 @@ impl Popup {
                         .text_color(if here { theme.on_accent } else { theme.text_3 })
                         .child(choice.detail.clone()),
                 )
+                .children(choice.level.as_ref().map(|level| meter(level.get(), here, &theme)))
                 .on_mouse_move({
                     let open = open.clone();
                     move |_, _, cx| {
@@ -249,8 +349,13 @@ impl Popup {
                 .on_click(move |_, window, cx| {
                     open.update(cx, |open, cx| open.close(window, cx));
                     choose(ix, window, cx);
-                })
+                });
+            if choice.apart { div().flex_none().pt(u(9.)).child(line).into_any_element() } else { line.into_any_element() }
         });
+        // Live meters move by themselves.
+        if choices.iter().any(|choice| choice.level.is_some()) {
+            window.request_animation_frame();
+        }
         let menu = div()
             .occlude()
             .rounded(u(RADIUS))
@@ -294,11 +399,45 @@ impl Popup {
             MouseButton::Left,
             move |_, window, cx| open.update(cx, |open, cx| open.close(window, cx)),
         );
+        // A point at the corner of the button the list hangs from.
+        let anchor = match (self.opens, self.right) {
+            (Opens::Down, false) => Anchor::TopLeft,
+            (Opens::Down, true) => Anchor::TopRight,
+            (Opens::Up, false) => Anchor::BottomLeft,
+            (Opens::Up, true) => Anchor::BottomRight,
+        };
+        let gap = u(4.).to_pixels(window.rem_size());
         div()
             .absolute()
-            .top(u(34.))
-            .left_0()
+            .size_0()
+            .map(|el| match self.opens {
+                Opens::Down => el.top(gpui::relative(1.)),
+                Opens::Up => el.top_0(),
+            })
+            .map(|el| if self.right { el.right_0() } else { el.left_0() })
             .child(deferred(anchored().position(point(px(0.), px(0.))).child(outside)).with_priority(1))
-            .child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu)).with_priority(2))
+            .child(
+                deferred(
+                    anchored()
+                        .anchor(anchor)
+                        .offset(point(px(0.), if self.opens == Opens::Up { -gap } else { gap }))
+                        .snap_to_window_with_margin(px(8.))
+                        .child(menu),
+                )
+                .with_priority(2),
+            )
     }
+}
+
+/// A small level meter: a short bar that fills with the sound.
+pub fn meter(level: f32, on_accent: bool, theme: &Theme) -> impl IntoElement + use<> {
+    let (track, fill) = if on_accent { (theme.on_accent.opacity(0.3), theme.on_accent) } else { (theme.fill_hover, theme.accent) };
+    div()
+        .flex_none()
+        .ml(u(10.))
+        .w(u(28.))
+        .h(u(4.))
+        .rounded_full()
+        .bg(track)
+        .child(div().h_full().rounded_full().bg(fill).w(u(28. * level.clamp(0., 1.))))
 }

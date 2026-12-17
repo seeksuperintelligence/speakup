@@ -234,7 +234,7 @@ impl HistoryPage {
     }
 
     fn usual_height(&self, cx: &App) -> gpui::Pixels {
-        px(USUAL_HEIGHT * state::state(cx).read(cx).settings.zoom)
+        px(USUAL_HEIGHT * crate::app::scale(cx))
     }
 
     /// How many stay when the question in the footer is answered with yes.
@@ -303,7 +303,7 @@ impl HistoryPage {
         let first = if ix > 0 && matches!(self.rows[ix - 1], Row::Day(_)) { ix - 1 } else { ix };
         let view = self.list.viewport_bounds();
         // The last rows on screen fade out.
-        let below = px(FADE * state::state(cx).read(cx).settings.zoom);
+        let below = px(FADE * crate::app::scale(cx));
         match (self.list.bounds_for_item(first), self.list.bounds_for_item(ix)) {
             (Some(head), Some(row)) if view.size.height > px(0.) => {
                 let (up, down) = (head.top() - view.top(), row.bottom() + below - view.bottom());

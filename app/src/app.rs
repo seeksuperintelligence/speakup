@@ -22,7 +22,7 @@ actions!(
     speakup,
     [
         Quit, Hide, CloseWindow, Minimize, OpenWindow, GoModels, GoHistory, GoSettings, Find, FocusNext,
-        FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording,
+        FocusPrev, ZoomIn, ZoomOut, ZoomReset, ToggleRecording, ShowModelsInFinder,
     ]
 );
 
@@ -41,17 +41,26 @@ pub fn shell(cx: &App) -> Entity<Shell> {
     cx.global::<GlobalShell>().0.clone()
 }
 
-/// The rem size for the current zoom. Every length made with `theme::u` follows it.
-pub fn rem_size(cx: &App) -> f32 {
-    BASE_REM * state::state(cx).read(cx).settings.zoom
+/// The scale chosen for the display the window opened on, used until the user picks one.
+#[derive(Clone, Copy)]
+pub struct AutoScale(pub f32);
+impl Global for AutoScale {}
+
+/// How large everything is: what the user picked, else what suits the display. 1 is the design size.
+pub fn scale(cx: &App) -> f32 {
+    let auto = cx.try_global::<AutoScale>().map_or(1., |auto| auto.0);
+    state::state(cx).read(cx).settings.zoom.unwrap_or(auto)
 }
 
-/// Makes everything larger or smaller. `None` goes back to the normal size.
-fn zoom(step: Option<f32>, cx: &mut App) {
-    state::change(cx, |settings| {
-        let zoom = step.map_or(1., |step| settings.zoom + step);
-        settings.zoom = (zoom.clamp(0.8, 1.6) * 10.).round() / 10.;
-    });
+/// The rem size for the current scale. Every length made with `theme::u` follows it.
+pub fn rem_size(cx: &App) -> f32 {
+    BASE_REM * scale(cx)
+}
+
+/// Makes everything larger or smaller by one step. `None` goes back to the automatic size.
+fn zoom(by: Option<i32>, cx: &mut App) {
+    let now = scale(cx);
+    state::change(cx, |settings| settings.zoom = by.map(|by| window_state::step(now, by)));
     let rem = rem_size(cx);
     if let Some(main) = shell(cx).read(cx).main {
         main.update(cx, |view, window, cx| {
@@ -107,15 +116,6 @@ fn start(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
 /// Theme, fonts, state, keys and menus: everything the views need. The screenshot tool calls it too.
 pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
     cx.set_global(Theme::for_appearance(cx.window_appearance()));
-    // New York is part of macOS but hidden from font menus, so it is read from its file.
-    match std::fs::read("/System/Library/Fonts/NewYork.ttf") {
-        Ok(font) => {
-            if let Err(error) = cx.text_system().add_fonts(vec![std::borrow::Cow::Owned(font)]) {
-                log::warn!("New York could not be loaded: {error:#}");
-            }
-        }
-        Err(error) => log::warn!("New York is missing: {error}"),
-    }
     State::install(settings, backend, cx);
     text_input::bind_keys(cx);
     cx.bind_keys([
@@ -138,10 +138,11 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
-    cx.on_action(|_: &ZoomIn, cx| zoom(Some(0.1), cx));
-    cx.on_action(|_: &ZoomOut, cx| zoom(Some(-0.1), cx));
+    cx.on_action(|_: &ZoomIn, cx| zoom(Some(1), cx));
+    cx.on_action(|_: &ZoomOut, cx| zoom(Some(-1), cx));
     cx.on_action(|_: &ZoomReset, cx| zoom(None, cx));
     cx.on_action(|_: &ToggleRecording, cx| toggle(cx));
+    cx.on_action(|_: &ShowModelsInFinder, cx| state::act(Command::ShowModelsInFinder, cx));
     cx.on_action(|_: &OpenWindow, cx| shell(cx).update(cx, |shell, cx| shell.open_main(true, cx)));
     cx.set_menus([
         Menu::new("SpeakUp").items([
@@ -149,6 +150,11 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Hide SpeakUp", Hide),
             MenuItem::action("Quit SpeakUp", Quit),
+        ]),
+        Menu::new("File").items([
+            MenuItem::action("Show Models in Finder", ShowModelsInFinder),
+            MenuItem::separator(),
+            MenuItem::action("Close Window", CloseWindow),
         ]),
         Menu::new("Edit").items([
             // Tied to the system's own actions, so they also work in open and save panels.
@@ -162,9 +168,9 @@ pub fn init(settings: Settings, backend: Box<dyn Backend>, cx: &mut App) {
         Menu::new("View").items([
             MenuItem::action("Find in History", Find),
             MenuItem::separator(),
-            MenuItem::action("Bigger Text", ZoomIn),
-            MenuItem::action("Smaller Text", ZoomOut),
-            MenuItem::action("Normal Text", ZoomReset),
+            MenuItem::action("Actual Size", ZoomReset),
+            MenuItem::action("Zoom In", ZoomIn),
+            MenuItem::action("Zoom Out", ZoomOut),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),

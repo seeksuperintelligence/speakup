@@ -24,10 +24,11 @@ pub struct Settings {
     pub words: Vec<String>,
     /// Said this, write that.
     pub replacements: Vec<Replacement>,
-    /// Text size, 1.0 is normal.
-    pub zoom: f32,
-    /// The first run page was finished once.
-    pub welcomed: bool,
+    /// How large everything is, 1.0 is the design size. `None` until the user picks one with cmd + or cmd -:
+    /// then the app chooses for the display it opens on. Saved under a new name, because the old `zoom`
+    /// was 1.0 for everybody and would read as a choice.
+    #[serde(rename = "scale")]
+    pub zoom: Option<f32>,
 }
 
 impl Default for Settings {
@@ -45,8 +46,7 @@ impl Default for Settings {
             model: None,
             words: Vec::new(),
             replacements: Vec::new(),
-            zoom: 1.,
-            welcomed: false,
+            zoom: None,
         }
     }
 }

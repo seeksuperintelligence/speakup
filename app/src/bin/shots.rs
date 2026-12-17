@@ -2,6 +2,8 @@
 //! window. It needs no Xcode, does not touch the screen or the focus, and gives the same picture each time.
 //!
 //!   cargo run --target-dir target/shots --features shots --bin shots -- <folder> [name filter] [scale]
+//!
+//! The scale is the display's: 2 (the default) draws like a Retina screen, 1 like a plain one.
 
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -181,7 +183,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "shots".into()));
     let filter = args.next().unwrap_or_default();
-    let scale = args.next().and_then(|scale| scale.parse().ok()).unwrap_or(1.);
+    let scale = args.next().and_then(|scale| scale.parse().ok()).unwrap_or(2.);
     std::fs::create_dir_all(&folder).expect("could not make the folder");
     let mut studio = Studio::new(folder, filter, scale);
     models::draw(&mut studio);
@@ -193,8 +195,6 @@ fn main() {
             studio.go(window, section);
             studio.shot(window.into(), &format!("{look}-{name}"));
         }
-        studio.set(|state| state.settings.welcomed = false);
-        studio.shot(window.into(), &format!("{look}-welcome"));
     }
 
     history(&mut studio);
@@ -331,8 +331,8 @@ fn history(studio: &mut Studio) {
         studio.shot(any, &name("empty"));
     }
     many(studio);
-    for (size, zoom, name) in [((720., 480.), 1., "history-small"), ((780., 580.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
-        studio.set(|state| state.settings.zoom = zoom);
+    for (size, zoom, name) in [((640., 480.), 1., "history-small"), ((720., 560.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
+        studio.set(|state| state.settings.zoom = Some(zoom));
         let window = studio.window(Theme::dark(), size);
         studio.go(window, Section::History);
         studio.shot(window.into(), name);

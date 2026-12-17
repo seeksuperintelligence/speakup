@@ -203,7 +203,7 @@ fn drafts_are_written_at_most_four_times_a_second() {
 fn settings_survive_and_unknown_ones_do_no_harm() {
     let dir = test_dir("settings");
     let store = Store::open(&dir).unwrap();
-    let mine = Settings { live: false, keep: Keep::Last(50), zoom: 1.1, words: vec!["GPUI".into()], ..Settings::default() };
+    let mine = Settings { live: false, keep: Keep::Last(50), zoom: Some(1.1), words: vec!["GPUI".into()], ..Settings::default() };
     store.save_settings(&mine).unwrap();
     drop(store);
     let path = dir.join("settings.json");
