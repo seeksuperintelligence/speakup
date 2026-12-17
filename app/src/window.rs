@@ -174,7 +174,7 @@ impl MainWindow {
             .items_center()
             .gap(u(10.))
             .h(u(NAV_ITEM))
-            .px(u(13.))
+            .px(u(12.))
             .rounded(u(RADIUS))
             .font_weight(MEDIUM)
             .text_color(color)
