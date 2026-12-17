@@ -30,8 +30,11 @@ const CARET_MOVE: f64 = 0.09;
 /// How long the cursor keeps glowing after the last word, then how long it takes to fade.
 const CARET_HOLD: f64 = 0.3;
 const CARET_OUT: f64 = 0.3;
-/// The light reaches a little past the letters, as the background of a word does on a web page.
-const WORD_PAD: (CGFloat, CGFloat) = (3., 1.);
+/// The light reaches a little above and below the letters, as the background of a word does on a web
+/// page. Not sideways: the rectangles of neighbouring words touch, and an overlap would show as a seam.
+const WORD_PAD: (CGFloat, CGFloat) = (0., 1.);
+/// The halo spreads this far past the rectangle before it starts to blur, like `box-shadow 0 0 18px 4px`.
+const WORD_SPREAD: CGFloat = 4.;
 /// Just below the pill, which sits at NSStatusWindowLevel (25).
 const LEVEL: isize = 24;
 
@@ -118,14 +121,15 @@ impl Glow {
         without_actions(|| {
             layer.setFrame(rect);
             layer.setCornerRadius(7.);
-            layer.setBackgroundColor(Some(&blue(0.25)));
-            // A path makes the shadow independent of the faint fill, so it can be as strong as the design.
-            let bounds = CGRect::new(CGPoint::new(0., 0.), rect.size);
+            // The light is only the shadow of a path: a fill of its own would show its edges and the
+            // notches of the round corners between neighbouring words, where the design shows none.
+            let halo = inset(CGRect::new(CGPoint::new(0., 0.), rect.size), -WORD_SPREAD, -WORD_SPREAD);
+            let radius = 7. + WORD_SPREAD;
             // SAFETY: no transform, and the radii fit inside the rectangle.
-            let path = unsafe { CGPath::with_rounded_rect(bounds, 7., 7., std::ptr::null()) };
+            let path = unsafe { CGPath::with_rounded_rect(halo, radius, radius, std::ptr::null()) };
             layer.setShadowPath(Some(&path));
             layer.setShadowColor(Some(&blue(1.)));
-            layer.setShadowOpacity(0.3);
+            layer.setShadowOpacity(0.42);
             layer.setShadowRadius(9.);
             layer.setShadowOffset(CGSize::new(0., 0.));
             // At rest the light is gone; the animation brings it up and lets it go.
