@@ -13,6 +13,10 @@ default-run = "speakup"
 rehearsal = ["speakup-mac/rehearsal"]
 shots = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_apple", "dep:image"]
 
+[[example]]
+name = "glow"
+required-features = ["rehearsal"]
+
 [[bin]]
 name = "shots"
 required-features = ["shots"]
@@ -56,3 +60,8 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
     "std", "objc2-core-foundation", "objc2-core-graphics", "CABase", "CALayer", "CAAnimation", "CAMediaTiming", "CAMediaTimingFunction", "CATransaction",
 ] }
+
+[dev-dependencies]
+# Only for the glow rehearsal's own test window.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSControl", "NSFont", "NSText", "NSTextField"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSDate", "NSRunLoop"] }
