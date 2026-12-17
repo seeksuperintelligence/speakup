@@ -3,6 +3,7 @@
 pub mod app;
 pub mod assets;
 pub mod demo;
+pub mod glow;
 pub mod live;
 pub mod logging;
 pub mod mac;
