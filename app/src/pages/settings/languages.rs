@@ -21,6 +21,15 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("ta", "தமிழ்", "Tamil"), ("te", "తెలుగు", "Telugu"), ("th", "ไทย", "Thai"), ("tl", "Filipino", "Filipino"),
     ("tr", "Türkçe", "Turkish"), ("uk", "Українська", "Ukrainian"), ("ur", "اردو", "Urdu"), ("uz", "Oʻzbek", "Uzbek"),
     ("vi", "Tiếng Việt", "Vietnamese"), ("yue", "粵語", "Cantonese"), ("zh", "中文", "Chinese"),
+    ("am", "አማርኛ", "Amharic"), ("as", "অসমীয়া", "Assamese"), ("ba", "Башҡорт", "Bashkir"), ("bo", "བོད་སྐད", "Tibetan"),
+    ("br", "Brezhoneg", "Breton"), ("fil", "Filipino", "Filipino"), ("fo", "Føroyskt", "Faroese"), ("ha", "Hausa", "Hausa"),
+    ("haw", "ʻŌlelo Hawaiʻi", "Hawaiian"), ("ht", "Kreyòl ayisyen", "Haitian Creole"), ("jv", "Basa Jawa", "Javanese"),
+    ("km", "ខ្មែរ", "Khmer"), ("la", "Latina", "Latin"), ("lb", "Lëtzebuergesch", "Luxembourgish"), ("ln", "Lingála", "Lingala"),
+    ("lo", "ລາວ", "Lao"), ("mg", "Malagasy", "Malagasy"), ("mi", "Māori", "Maori"), ("my", "မြန်မာ", "Burmese"),
+    ("nb", "Norsk bokmål", "Norwegian Bokmål"), ("nn", "Nynorsk", "Norwegian Nynorsk"), ("oc", "Occitan", "Occitan"),
+    ("ps", "پښتو", "Pashto"), ("sa", "संस्कृतम्", "Sanskrit"), ("sd", "سنڌي", "Sindhi"), ("si", "සිංහල", "Sinhala"),
+    ("sn", "chiShona", "Shona"), ("so", "Soomaali", "Somali"), ("su", "Basa Sunda", "Sundanese"), ("tg", "Тоҷикӣ", "Tajik"),
+    ("tk", "Türkmen", "Turkmen"), ("tt", "Татар", "Tatar"), ("yi", "ייִדיש", "Yiddish"), ("yo", "Yorùbá", "Yoruba"),
 ];
 
 fn find(code: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
