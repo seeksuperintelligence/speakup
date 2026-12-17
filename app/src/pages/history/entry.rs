@@ -96,7 +96,8 @@ impl HistoryPage {
             .opacity(if shown { 1. } else { 0. })
             .when(pointing, |el| el.group_hover("entry", |style| style.opacity(1.)))
             .child(
-                icon_button("copy", if copied { Icon::Check } else { Icon::Copy }, 16., if copied { "Copied" } else { "Copy" }, cx)
+                // Its own id once copied, so the tooltip that said "Copy" goes away with the icon.
+                icon_button(if copied { "copied" } else { "copy" }, if copied { Icon::Check } else { Icon::Copy }, 16., if copied { "Copied" } else { "Copy" }, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.copy(id, cx))),
             )
             .child(icon_button("delete", Icon::Trash, 16., "Delete", cx).on_click(cx.listener(move |this, _, _, cx| this.delete(id, cx))));
