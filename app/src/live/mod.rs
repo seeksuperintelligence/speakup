@@ -60,6 +60,8 @@ enum Happened {
     /// The message in the pill was there long enough.
     Hide(u64),
     FreeBytes(u64),
+    /// Time to measure the free space again.
+    LookAtDisk,
 }
 
 /// Reports from any thread.
@@ -101,6 +103,8 @@ pub struct Live {
     looking_for: u64,
     /// Counts what the pill shows, so that an old timer does not hide something new.
     shown: u64,
+    /// Free space will be measured again soon.
+    disk_later: bool,
 }
 
 /// Everything that has to work before there is a window. The settings come first, because the window needs them.
@@ -139,6 +143,7 @@ pub fn backend(dir: &Path) -> Result<(Settings, Box<dyn Backend>)> {
         last_id: 0,
         looking_for: 0,
         shown: 0,
+        disk_later: false,
     };
     Ok((settings, Box::new(live)))
 }
@@ -169,7 +174,10 @@ impl Backend for Live {
         match command {
             Command::Download(id) => self.downloads.start(id),
             Command::Pause(id) => self.downloads.pause(id),
-            Command::CancelDownload(id) => self.downloads.cancel(id),
+            Command::CancelDownload(id) => {
+                self.downloads.cancel(id);
+                self.look_at_disk();
+            }
             Command::Use(id) => self.use_model(id, state),
             Command::Remove(id) => self.remove_model(id, state),
             Command::OpenPage(id) => {
@@ -309,7 +317,11 @@ impl Live {
                     state.phase = Phase::Idle;
                 }
             }
-            Happened::FreeBytes(bytes) => state.free_bytes = bytes,
+            Happened::FreeBytes(bytes) => self.measured(bytes, state),
+            Happened::LookAtDisk => {
+                self.disk_later = false;
+                self.look_at_disk();
+            }
         }
     }
 

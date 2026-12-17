@@ -6,7 +6,7 @@ use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger};
 use speakup_mac::login;
 use speakup_speech::{Speech, Wishes};
 use speakup_store::{self as store, Store};
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 /// Shortcut and history of the app this one replaces. It only reads there.
 pub fn import(store: &Store, settings: &mut Settings) {
@@ -151,6 +151,17 @@ impl Live {
     fn set_model(&self, id: &str, to: ModelState, state: &mut State) {
         if let Some(model) = state.models.iter_mut().find(|model| model.info.id == id) {
             model.state = to;
+        }
+    }
+
+    /// A row that says "Needs 1.4 GB, 900 MB free" has nothing to click, and the user makes room in the
+    /// Finder, so while one does, the space is measured again every few seconds. It costs next to nothing.
+    pub(super) fn measured(&mut self, bytes: u64, state: &mut State) {
+        state.free_bytes = bytes;
+        let no_room = state.models.iter().any(|m| m.state == ModelState::Absent && m.info.bytes > bytes);
+        if no_room && !self.disk_later {
+            self.disk_later = true;
+            self.later(Duration::from_secs(3), Happened::LookAtDisk);
         }
     }
 
