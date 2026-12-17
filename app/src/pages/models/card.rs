@@ -120,7 +120,8 @@ pub fn card(shown: Shown, height: f32, narrow: bool, cx: &mut Context<ModelsPage
                 .child(
                     icon_button("page", Icon::ArrowOut, 14., "Open on Hugging Face", cx)
                         .my(u(-2.))
-                        .mr(u(-6.))
+                        // The design's 24 box ends at the padding; this 28 one has the same middle.
+                        .mr(u(-2.))
                         .on_click(once(move |_, _, cx| state::act(Command::OpenPage(id), cx))),
                 ),
         )
