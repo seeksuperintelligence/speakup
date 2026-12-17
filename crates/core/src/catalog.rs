@@ -20,7 +20,8 @@ pub struct ModelInfo {
     pub live: bool,
     /// Seconds from letting go of the key to the finished text, for a sentence of ten seconds on an M3 Pro.
     pub wait: f32,
-    /// Words it gets right out of 100, measured by us on the same recordings for every model.
+    /// Words it gets right out of 100 on LibriSpeech test-clean (clear English speech), for this very file:
+    /// 100 minus the word error rate that transcribe.cpp publishes in `docs/models/<model>.md`.
     pub right: f32,
     pub license: &'static str,
 }
@@ -83,7 +84,7 @@ pub static CATALOG: &[ModelInfo] = &[
         languages: EN,
         live: true,
         wait: 0.,
-        right: 0.,
+        right: 98.38,
         license: "NVIDIA Open Model License",
     },
     ModelInfo {
@@ -98,7 +99,7 @@ pub static CATALOG: &[ModelInfo] = &[
         languages: COHERE,
         live: false,
         wait: 0.,
-        right: 0.,
+        right: 98.41,
         license: "Apache 2.0",
     },
     ModelInfo {
@@ -113,7 +114,7 @@ pub static CATALOG: &[ModelInfo] = &[
         languages: EUROPE,
         live: true,
         wait: 0.,
-        right: 0.,
+        right: 98.31,
         license: "OpenMDW 1.1",
     },
     ModelInfo {
@@ -128,7 +129,7 @@ pub static CATALOG: &[ModelInfo] = &[
         languages: WHISPER,
         live: false,
         wait: 0.,
-        right: 0.,
+        right: 97.99,
         license: "MIT",
     },
     ModelInfo {
@@ -143,7 +144,7 @@ pub static CATALOG: &[ModelInfo] = &[
         languages: COHERE,
         live: false,
         wait: 0.,
-        right: 0.,
+        right: 98.62,
         license: "Apache 2.0",
     },
 ];
