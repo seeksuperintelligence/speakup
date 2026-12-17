@@ -133,6 +133,11 @@ impl LiveText {
         &self.ready
     }
 
+    /// Everything that may be typed so far, as `push` returned it.
+    pub fn so_far(&self) -> &str {
+        &self.ready
+    }
+
     /// Everything that was heard, untouched.
     pub fn heard(&self) -> &str {
         &self.heard
