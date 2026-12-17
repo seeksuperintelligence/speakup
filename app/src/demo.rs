@@ -39,10 +39,10 @@ impl State {
             };
         }
         self.mics = vec![
-            mic("EarPods", "EarPods Microphone", Connection::Usb, false),
-            mic("BuiltIn", "MacBook Pro Microphone", Connection::BuiltIn, false),
-            mic("AirPods", "AirPods Max", Connection::Bluetooth, true),
-            mic("OBS", "OBS Virtual Microphone", Connection::Virtual, false),
+            mic("Usb", "USB Microphone", Connection::Usb, false),
+            mic("BuiltIn", "Built-in Microphone", Connection::BuiltIn, false),
+            mic("Headset", "Headset", Connection::Bluetooth, true),
+            mic("Virtual", "Virtual Microphone", Connection::Virtual, false),
         ];
         speakup_core::mic::sort(&mut self.mics);
         self.mic_levels = self.mics.iter().map(|m| (m.uid.clone(), Arc::default())).collect();
