@@ -3,9 +3,22 @@
 use super::place::Wait;
 use crate::text::{Typable, pieces};
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// After the user's own last key, so that our words do not mix with theirs.
 const USER_PAUSE: Duration = Duration::from_secs(1);
+/// The engine hands over words about this often.
+const FIRST_GAP: Duration = Duration::from_millis(160);
+/// A piece is typed out within this, however long the engine took for the next one, so nothing piles up.
+const LONGEST: Duration = Duration::from_millis(180);
+/// After the key is up, the rest goes out within this.
+const LAST: Duration = Duration::from_millis(120);
+/// Slower than this per letter looks like somebody typing, not like words flowing in.
+const SLOWEST: Duration = Duration::from_millis(18);
+/// Faster than this per step, several letters go out at once.
+const QUICKEST: Duration = Duration::from_millis(4);
+/// How long after the last letter the app is asked where the word ended, so that it has drawn it.
+const SETTLE: Duration = Duration::from_millis(20);
 
 /// The field, real or pretend.
 pub trait Desk {
@@ -14,19 +27,24 @@ pub trait Desk {
     /// Asked once before each run of pieces. `field` asks for the closer look at the field itself.
     fn ready(&mut self, field: bool) -> Result<(), Wait>;
     fn put(&mut self, text: &str);
+    /// A word is about to be typed, at the cursor as it is now.
+    fn word_starts(&mut self) {}
+    /// The word stands there, and the app had time to draw it.
+    fn word_ends(&mut self) {}
+    /// The cursor may have moved for another reason, so the open word cannot be measured.
+    fn word_dropped(&mut self) {}
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
     /// Everything stands there.
     Done,
-    /// The user is typing. Ask again then.
+    /// The user is typing, or the next letter is due then. Ask again then.
     Until(Instant),
     /// Another app or field has the keyboard.
     Away { app: Option<String> },
 }
 
-#[derive(Default)]
 pub struct Flow {
     want: String,
     /// Bytes of `want` that were typed.
@@ -34,13 +52,68 @@ pub struct Flow {
     typable: Typable,
     user_typed: Option<Instant>,
     look_closer: bool,
+    /// The field was looked at for this run of letters.
+    checked: bool,
+    /// Letter by letter, with a report for every word.
+    glow: bool,
+    /// How long the engine takes from one piece to the next, as seen so far.
+    gap: Duration,
+    last_set: Option<Instant>,
+    /// Each piece stands there by its time: the end of the piece in bytes of `want`, and the time.
+    deadlines: Vec<(usize, Instant)>,
+    next: Option<Instant>,
+    word_open: bool,
+    /// The last word is complete and is measured then.
+    word_close: Option<Instant>,
+}
+
+impl Default for Flow {
+    fn default() -> Flow {
+        Flow {
+            want: String::new(),
+            done: 0,
+            typable: Typable::default(),
+            user_typed: None,
+            look_closer: false,
+            checked: false,
+            glow: false,
+            gap: FIRST_GAP,
+            last_set: None,
+            deadlines: vec![],
+            next: None,
+            word_open: false,
+            word_close: None,
+        }
+    }
 }
 
 impl Flow {
     /// Text only ever grows. Anything that would change what was typed is ignored.
-    pub fn set(&mut self, text: &str) {
-        if text.starts_with(&self.want[..self.done]) {
-            self.want = text.to_string();
+    pub fn set(&mut self, text: &str, now: Instant) {
+        if !text.starts_with(&self.want[..self.done]) {
+            return;
+        }
+        if text.len() > self.want.len() {
+            if let Some(last) = self.last_set {
+                let gap = now.saturating_duration_since(last).clamp(Duration::from_millis(40), Duration::from_millis(400));
+                self.gap = (self.gap * 3 + gap) / 4;
+            }
+            self.last_set = Some(now);
+            self.deadlines.push((text.len(), now + self.gap.min(LONGEST)));
+        }
+        self.want = text.to_string();
+    }
+
+    /// Words flow in letter by letter, and every word is reported.
+    pub fn glow(&mut self, on: bool) {
+        self.glow = on;
+    }
+
+    /// The key is up: whatever is left goes out quickly.
+    pub fn finish(&mut self, text: &str, now: Instant) {
+        self.set(text, now);
+        for (_, at) in &mut self.deadlines {
+            *at = (*at).min(now + LAST);
         }
     }
 
@@ -63,30 +136,108 @@ impl Flow {
         &text[same..]
     }
 
+    fn drop_word(&mut self, desk: &mut impl Desk) {
+        if self.word_open || self.word_close.is_some() {
+            desk.word_dropped();
+        }
+        (self.word_open, self.word_close) = (false, None);
+    }
+
+    fn away(&mut self, app: Option<String>, desk: &mut impl Desk) -> Step {
+        // Somebody else had the keyboard, so the field must be looked at again when it is back.
+        self.look_closer = true;
+        self.checked = false;
+        self.drop_word(desk);
+        Step::Away { app }
+    }
+
     /// Types as much as may be typed now.
     pub fn step(&mut self, now: Instant, desk: &mut impl Desk) -> Step {
         if self.done == self.want.len() {
-            return Step::Done;
+            self.checked = false;
+            return match self.word_close {
+                Some(at) if at > now => Step::Until(at),
+                Some(_) => {
+                    desk.word_ends();
+                    self.word_close = None;
+                    Step::Done
+                }
+                None => Step::Done,
+            };
         }
         if let Some(until) = self.user_typed.map(|at| at + USER_PAUSE).filter(|until| *until > now) {
+            self.checked = false;
+            self.drop_word(desk);
             return Step::Until(until);
         }
-        if let Err(Wait::Elsewhere { app }) = desk.in_front().and_then(|()| desk.ready(self.look_closer)) {
-            // Somebody else had the keyboard, so the field must be looked at again when it is back.
-            self.look_closer = true;
-            return Step::Away { app };
+        if let Some(next) = self.next.filter(|next| *next > now && self.glow) {
+            return Step::Until(next);
         }
-        self.look_closer = false;
-        for piece in pieces(&self.want[self.done..], 20) {
-            if let Err(Wait::Elsewhere { app }) = desk.in_front() {
-                self.look_closer = true;
-                return Step::Away { app };
+        if !self.checked {
+            if let Err(Wait::Elsewhere { app }) = desk.in_front().and_then(|()| desk.ready(self.look_closer)) {
+                return self.away(app, desk);
             }
-            let text = self.typable.push(piece);
+            (self.look_closer, self.checked) = (false, true);
+        }
+        // Evenly over the time left, so that every piece is out by its time and nothing piles up.
+        let done = self.done;
+        self.deadlines.retain(|(end, _)| *end > done);
+        let each = self.deadlines.iter().map(|(end, at)| {
+            let count = self.want.get(done..*end).map_or(1, |rest| rest.graphemes(true).count().max(1));
+            at.saturating_duration_since(now) / count as u32
+        }).min().unwrap_or_default().min(SLOWEST);
+        if !self.glow || each.is_zero() {
+            self.drop_word(desk);
+            for piece in pieces(&self.want[self.done..], 20) {
+                if let Err(Wait::Elsewhere { app }) = desk.in_front() {
+                    return self.away(app, desk);
+                }
+                let text = self.typable.push(piece);
+                if !text.is_empty() {
+                    desk.put(&text);
+                }
+                self.done += piece.len();
+            }
+            self.checked = false;
+            return Step::Done;
+        }
+        let at_once = QUICKEST.as_nanos().div_ceil(each.as_nanos().max(1)).max(1) as usize;
+        // Several letters in one go come too fast to measure each word.
+        if at_once > 1 {
+            self.drop_word(desk);
+        } else if self.word_close.take().is_some() {
+            // More came before the last word was measured: it may go on, or end at the next space.
+            self.word_open = true;
+        }
+        for letter in self.want[done..].graphemes(true).take(at_once).map(str::to_owned).collect::<Vec<_>>() {
+            if let Err(Wait::Elsewhere { app }) = desk.in_front() {
+                return self.away(app, desk);
+            }
+            let text = self.typable.push(&letter);
             if !text.is_empty() {
+                let space = text.chars().all(char::is_whitespace);
+                if at_once == 1 && space && self.word_open {
+                    desk.word_ends();
+                    self.word_open = false;
+                } else if at_once == 1 && !space && !self.word_open {
+                    desk.word_starts();
+                    self.word_open = true;
+                }
                 desk.put(&text);
             }
-            self.done += piece.len();
+            self.done += letter.len();
+        }
+        let step = each * at_once as u32;
+        self.next = Some(now + step);
+        if self.done < self.want.len() {
+            return Step::Until(now + step);
+        }
+        self.checked = false;
+        if self.word_open {
+            self.word_open = false;
+            let at = now + SETTLE.max(step);
+            self.word_close = Some(at);
+            return Step::Until(at);
         }
         Step::Done
     }
@@ -103,6 +254,9 @@ mod tests {
         wrong_field: bool,
         /// Another app comes to the front after this many pieces.
         leave_after: Option<usize>,
+        /// Every put and word event, with the time of the step.
+        log: Vec<(Duration, String)>,
+        now: Duration,
     }
 
     impl Desk for Pretend {
@@ -124,14 +278,60 @@ mod tests {
                     (self.away, self.leave_after) = (Some("Safari"), None);
                 }
             }
+            self.log.push((self.now, text.into()));
         }
+        fn word_starts(&mut self) {
+            self.log.push((self.now, "<".into()));
+        }
+        fn word_ends(&mut self) {
+            self.log.push((self.now, ">".into()));
+        }
+        fn word_dropped(&mut self) {
+            self.log.push((self.now, "x".into()));
+        }
+    }
+
+    /// Steps whenever the flow asks to, and hands over each text at its time, until `end`.
+    fn drive(flow: &mut Flow, desk: &mut Pretend, sets: &[(u64, &str)], finish: Option<u64>, end: u64) {
+        let start = Instant::now();
+        let mut events: Vec<(u64, Option<&str>)> = sets.iter().map(|(at, text)| (*at, Some(*text))).collect();
+        events.extend(finish.map(|at| (at, None)));
+        events.sort_by_key(|(at, _)| *at);
+        let mut t = Duration::ZERO;
+        let mut wake: Option<Duration> = None;
+        let mut i = 0;
+        while t <= Duration::from_millis(end) {
+            while i < events.len() && Duration::from_millis(events[i].0) <= t {
+                let text = events[i].1.unwrap_or_else(|| sets.last().unwrap().1);
+                if events[i].1.is_some() { flow.set(text, start + t) } else { flow.finish(text, start + t) }
+                i += 1;
+            }
+            desk.now = t;
+            wake = match flow.step(start + t, desk) {
+                Step::Until(at) => Some(at - start),
+                _ => None,
+            };
+            let next_event = events.get(i).map(|(at, _)| Duration::from_millis(*at));
+            t = match (wake, next_event) {
+                (Some(a), Some(b)) => a.min(b),
+                (Some(a), None) | (None, Some(a)) => a,
+                (None, None) => break,
+            };
+        }
+        assert!(wake.is_none(), "still busy at the end");
+    }
+
+    fn glowing() -> Flow {
+        let mut flow = Flow::default();
+        flow.glow(true);
+        flow
     }
 
     #[test]
     fn types_only_the_new_part() {
         let (mut flow, mut desk, now) = (Flow::default(), Pretend::default(), Instant::now());
         for text in ["Hello", "Hello", "Hello world,", "Hello world,\nthis is é 😀 fine"] {
-            flow.set(text);
+            flow.set(text, now);
             assert_eq!(flow.step(now, &mut desk), Step::Done);
         }
         assert_eq!(desk.field, "Hello world, this is é 😀 fine");
@@ -141,9 +341,9 @@ mod tests {
     #[test]
     fn never_takes_anything_back() {
         let (mut flow, mut desk, now) = (Flow::default(), Pretend::default(), Instant::now());
-        flow.set("I went to the see");
+        flow.set("I went to the see", now);
         flow.step(now, &mut desk);
-        flow.set("I went to the sea today");
+        flow.set("I went to the sea today", now);
         assert_eq!(flow.step(now, &mut desk), Step::Done);
         assert_eq!(desk.field, "I went to the see");
         assert_eq!(flow.missing("I went to the sea today"), "a today");
@@ -155,7 +355,7 @@ mod tests {
         let (mut flow, now) = (Flow::default(), Instant::now());
         let mut desk = Pretend { leave_after: Some(2), ..Default::default() };
         let text = "one two three four five six seven eight nine ten eleven twelve";
-        flow.set(text);
+        flow.set(text, now);
         assert_eq!(flow.step(now, &mut desk), Step::Away { app: Some("Safari".into()) });
         assert!(desk.field.len() <= 40 && !desk.field.is_empty());
         assert_eq!(format!("{}{}", flow.typed(), flow.missing(text)), text);
@@ -167,16 +367,16 @@ mod tests {
     #[test]
     fn looks_at_the_field_after_a_click_and_after_coming_back() {
         let (mut flow, mut desk, now) = (Flow::default(), Pretend { wrong_field: true, ..Default::default() }, Instant::now());
-        flow.set("a");
+        flow.set("a", now);
         assert_eq!(flow.step(now, &mut desk), Step::Done);
         flow.user_clicked();
-        flow.set("ab");
+        flow.set("ab", now);
         assert_eq!(flow.step(now, &mut desk), Step::Away { app: None });
         assert_eq!(flow.step(now, &mut desk), Step::Away { app: None });
         desk.wrong_field = false;
         assert_eq!(flow.step(now, &mut desk), Step::Done);
         (desk.away, desk.wrong_field) = (Some("Mail"), true);
-        flow.set("abc");
+        flow.set("abc", now);
         flow.step(now, &mut desk);
         desk.away = None;
         assert_eq!(flow.step(now, &mut desk), Step::Away { app: None });
@@ -186,7 +386,7 @@ mod tests {
     #[test]
     fn the_users_own_keys_come_first() {
         let (mut flow, mut desk, now) = (Flow::default(), Pretend::default(), Instant::now());
-        flow.set("words");
+        flow.set("words", now);
         flow.user_typed(now);
         assert_eq!(flow.step(now, &mut desk), Step::Until(now + USER_PAUSE));
         let later = now + Duration::from_millis(900);
@@ -194,5 +394,93 @@ mod tests {
         assert_eq!(flow.step(now + USER_PAUSE, &mut desk), Step::Until(later + USER_PAUSE));
         assert_eq!(flow.step(later + USER_PAUSE, &mut desk), Step::Done);
         assert_eq!(desk.field, "words");
+    }
+
+    #[test]
+    fn letters_flow_in_evenly_and_every_word_is_reported() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        let text = "Hello wörld, 👨‍👩‍👧 fine";
+        drive(&mut flow, &mut desk, &[(0, text)], None, 1000);
+        assert_eq!(desk.field, text);
+        let puts: Vec<_> = desk.log.iter().filter(|(_, e)| !["<", ">", "x"].contains(&e.as_str())).collect();
+        assert_eq!(puts.len(), text.graphemes(true).count(), "one letter at a time");
+        for pair in puts.windows(2) {
+            let gap = pair[1].0 - pair[0].0;
+            assert!(gap >= Duration::from_millis(5) && gap <= SLOWEST, "{gap:?}");
+        }
+        assert!(puts.last().unwrap().0 <= LONGEST);
+        let words: String = desk.log.iter().filter(|(_, e)| ["<", ">"].contains(&e.as_str())).map(|(_, e)| e.as_str()).collect();
+        assert_eq!(words, "<><><><>");
+        // The last word is measured after the app had time to draw it.
+        let (end, _) = desk.log.last().unwrap();
+        assert!(*end >= puts.last().unwrap().0 + SETTLE);
+        // A word ends right before the space after it, and starts right before its first letter.
+        let order: Vec<_> = desk.log.iter().map(|(_, e)| e.as_str()).take(8).collect();
+        assert_eq!(order, ["<", "H", "e", "l", "l", "o", ">", " "]);
+    }
+
+    #[test]
+    fn short_words_go_slowly_but_never_slower_than_typing() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        drive(&mut flow, &mut desk, &[(0, "Hi")], None, 1000);
+        assert_eq!(desk.log.iter().map(|(at, e)| (at.as_millis(), e.as_str())).collect::<Vec<_>>(), [(0, "<"), (0, "H"), (18, "i"), (38, ">")]);
+    }
+
+    #[test]
+    fn never_a_backlog() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        let mut sets = vec![];
+        let mut text = String::new();
+        for i in 0..40u64 {
+            // Pieces of very different sizes, sometimes late, once a long sentence at once.
+            let piece = match i % 7 {
+                3 => " and then a much longer piece of a sentence that came in one go,".to_string(),
+                5 => " é👍".to_string(),
+                _ => format!(" word{i}"),
+            };
+            text += &piece;
+            let at = i * 160 + if i % 4 == 0 { 90 } else { 0 };
+            sets.push((at, text.clone()));
+        }
+        let sets: Vec<(u64, &str)> = sets.iter().map(|(at, t)| (*at, t.as_str())).collect();
+        drive(&mut flow, &mut desk, &sets, None, 40 * 160 + 1000);
+        assert_eq!(desk.field, text);
+        // Each text stands there completely within 180 ms of being handed over.
+        let mut typed = String::new();
+        let mut log = desk.log.iter().filter(|(_, e)| !["<", ">", "x"].contains(&e.as_str()));
+        for (at, want) in &sets {
+            while !typed.starts_with(*want) {
+                let (put, text) = log.next().unwrap();
+                assert!(put.as_millis() as u64 <= at + LONGEST.as_millis() as u64, "late at {put:?}");
+                typed += text;
+            }
+        }
+    }
+
+    #[test]
+    fn the_rest_goes_out_within_120_ms_after_the_key_is_up() {
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        let text = "a rather long last sentence that the engine heard only at the very end of it all";
+        drive(&mut flow, &mut desk, &[(0, "a"), (300, text)], Some(310), 2000);
+        assert_eq!(desk.field, text);
+        let last = desk.log.iter().rfind(|(_, e)| !["<", ">", "x"].contains(&e.as_str())).unwrap().0;
+        assert!(last <= Duration::from_millis(310) + LAST, "{last:?}");
+    }
+
+    #[test]
+    fn a_word_is_dropped_when_another_app_comes_in_between() {
+        let (mut flow, now) = (glowing(), Instant::now());
+        let mut desk = Pretend { leave_after: Some(3), ..Default::default() };
+        flow.set("Hello there", now);
+        let mut t = now;
+        while let Step::Until(at) = flow.step(t, &mut desk) {
+            t = at;
+        }
+        assert_eq!(desk.field, "Hel");
+        assert_eq!(desk.log.last().unwrap().1, "x");
+        desk.away = None;
+        drive(&mut flow, &mut desk, &[], None, 1000);
+        assert_eq!(desk.field, "Hello there");
+        assert_eq!(flow.typed(), "Hello there");
     }
 }

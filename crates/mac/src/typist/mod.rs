@@ -1,22 +1,36 @@
 //! Puts the words at the cursor of the app the user works in, while they are being said.
 //! It only ever adds. Nothing in another app is deleted, selected or typed again.
 
+mod caret;
 mod flow;
 mod place;
 
 pub use place::Place;
 
 use crate::post::Poster;
+use caret::{Caret, Mark};
 use flow::{Desk, Flow, Step};
 use place::{Target, Wait};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TypistEvent {
     /// Typing waits, because another app or another field has the keyboard.
     Paused { app: Option<String> },
     Resumed,
+    /// A word was typed, with `glow` on: where it stands and where the cursor is now. Never the text.
+    Lit { word: Rect, caret: Rect },
+}
+
+/// A rectangle on the screen in points, the way Accessibility counts: from the top left of the first
+/// screen, y going down. Other screens can lie at negative coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 /// How a dictation ended. `typed` and `missing` together are the whole text.
@@ -29,6 +43,7 @@ pub struct Report {
 }
 
 enum Message {
+    Glow(bool),
     Set(String),
     UserTyped,
     UserClicked,
@@ -50,6 +65,10 @@ const BREATH: Duration = Duration::from_millis(3);
 struct Field {
     target: Target,
     poster: Poster,
+    /// Only with `glow` on, so that nothing is asked otherwise.
+    caret: Option<Caret>,
+    start: Option<Mark>,
+    lit: Vec<TypistEvent>,
 }
 
 impl Desk for Field {
@@ -64,6 +83,19 @@ impl Desk for Field {
         self.poster.text(text);
         std::thread::sleep(BREATH);
     }
+    fn word_starts(&mut self) {
+        self.start = self.caret.as_mut().and_then(Caret::mark);
+    }
+    fn word_ends(&mut self) {
+        let (Some(caret), Some(start)) = (&mut self.caret, self.start.take()) else { return };
+        let Some(end) = caret.mark() else { return };
+        if let Some(word) = caret.word(&start, &end) {
+            self.lit.push(TypistEvent::Lit { word, caret: end.rect });
+        }
+    }
+    fn word_dropped(&mut self) {
+        self.start = None;
+    }
 }
 
 impl Typist {
@@ -72,7 +104,9 @@ impl Typist {
     /// For every place but `Field` the typist types nothing and reports everything as missing.
     pub fn begin(events: impl Fn(TypistEvent) + Send + 'static) -> (Place, Typist) {
         let (place, target) = place::find();
-        let field = target.and_then(|target| Some(Field { poster: Poster::new(target.pid)?, target }));
+        let field = target.and_then(|target| {
+            Some(Field { poster: Poster::new(target.pid)?, target, caret: None, start: None, lit: vec![] })
+        });
         let app = match &place {
             Place::Field { app, .. } | Place::Nowhere { app } => app.clone(),
             Place::Password | Place::NotAllowed => None,
@@ -83,6 +117,11 @@ impl Typist {
             log::error!("the typing thread did not start: {error}");
         }
         (place, Typist { messages })
+    }
+
+    /// Words flow in letter by letter, and every word is reported with `TypistEvent::Lit`. Off at first.
+    pub fn glow(&self, on: bool) {
+        self.tell(Message::Glow(on));
     }
 
     /// Everything that should stand there by now. It only ever grows; only the new part is typed.
@@ -125,11 +164,17 @@ fn work(mut field: Option<Field>, app: Option<String>, inbox: &Receiver<Message>
             None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match message {
-            Ok(Message::Set(text)) => flow.set(&text),
+            Ok(Message::Glow(on)) => {
+                flow.glow(on);
+                if let Some(field) = &mut field {
+                    field.caret = on.then(|| field.target.field().cloned().map(Caret::new)).flatten();
+                }
+            }
+            Ok(Message::Set(text)) => flow.set(&text, Instant::now()),
             Ok(Message::UserTyped) => flow.user_typed(Instant::now()),
             Ok(Message::UserClicked) => flow.user_clicked(),
             Ok(Message::Finish(text, reply)) => {
-                flow.set(&text);
+                flow.finish(&text, Instant::now());
                 finishing = Some((text, reply, Instant::now() + LAST_WAIT));
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -138,6 +183,9 @@ fn work(mut field: Option<Field>, app: Option<String>, inbox: &Receiver<Message>
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let step = field.as_mut().map(|field| flow.step(Instant::now(), field));
+        for lit in field.as_mut().map(|field| std::mem::take(&mut field.lit)).unwrap_or_default() {
+            events(lit);
+        }
         wake = match &step {
             None | Some(Step::Done) => None,
             Some(Step::Until(at)) => Some(at.saturating_duration_since(Instant::now())),

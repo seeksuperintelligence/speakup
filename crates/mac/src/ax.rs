@@ -1,7 +1,7 @@
 //! Thin, safe wrappers over the Accessibility calls we need. They work on any thread.
 
 use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGSize};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGSessionCopyCurrentDictionary;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -145,6 +145,26 @@ impl Ax {
         read(&*self.get("AXSize")?, AXValueType::CGSize, &mut size)?;
         Ok([at.x, at.y, size.width, size.height])
     }
+    /// Left, top, width and height of a range of the text, in UTF-16 units.
+    pub fn range_bounds(&self, start: usize, len: usize) -> AxResult<[f64; 4]> {
+        let range = CFRange { location: start as isize, length: len as isize };
+        let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast::<c_void>()) }.ok_or(WRONG_TYPE)?;
+        rect(&*self.ask("AXBoundsForRange", &range)?)
+    }
+    /// The selection as an opaque text marker range, the way web views count.
+    pub fn marker_range(&self) -> AxResult<CFRetained<CFType>> {
+        self.get("AXSelectedTextMarkerRange")
+    }
+    pub fn marker_bounds(&self, range: &CFType) -> AxResult<[f64; 4]> {
+        rect(&*self.ask("AXBoundsForTextMarkerRange", range)?)
+    }
+    /// From the start of one marker range to the end of another.
+    pub fn marker_span(&self, from: &CFType, to: &CFType) -> AxResult<CFRetained<CFType>> {
+        let start = self.ask("AXStartTextMarkerForTextMarkerRange", from)?;
+        let end = self.ask("AXEndTextMarkerForTextMarkerRange", to)?;
+        let both = CFArray::<CFType>::from_retained_objects(&[start, end]);
+        self.ask("AXTextMarkerRangeForUnorderedTextMarkers", &both)
+    }
     pub fn text_in(&self, start: usize, len: usize) -> AxResult<String> {
         let range = CFRange { location: start as isize, length: len as isize };
         let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast::<c_void>()) }.ok_or(WRONG_TYPE)?;
@@ -159,6 +179,12 @@ fn owned(result: AXError, value: *const CFType) -> AxResult<CFRetained<CFType>> 
         (AXError::Success, None) => Err(AXError::NoValue.0),
         (error, _) => Err(error.0),
     }
+}
+
+fn rect(value: &CFType) -> AxResult<[f64; 4]> {
+    let mut out = CGRect { origin: CGPoint { x: 0., y: 0. }, size: CGSize { width: 0., height: 0. } };
+    read(value, AXValueType::CGRect, &mut out)?;
+    Ok([out.origin.x, out.origin.y, out.size.width, out.size.height])
 }
 
 /// Reads a point, size or range. `T` must be the C type that belongs to `kind`.

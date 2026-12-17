@@ -325,7 +325,7 @@ impl Live {
 
     pub(super) fn typing(&mut self, id: u64, event: TypistEvent, state: &mut State) {
         // While another app is in front the words wait, and the pill shows them instead.
-        if self.is_newest(id) {
+        if self.is_newest(id) && !matches!(event, TypistEvent::Lit { .. }) {
             state.typing_live = matches!(event, TypistEvent::Resumed) && state.settings.live;
         }
     }
