@@ -33,12 +33,17 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
     };
     let (languages, languages_name) = words::languages(info);
 
+    // The bin comes and goes with the pointer, so it takes no room: it hangs left of the link, and the
+    // link and the tag never move.
+    let bin = bin(&shown, cx);
+    let binned = bin.is_some();
     let right = div()
+        .relative()
         .flex()
         .flex_none()
         .items_center()
         .gap(u(14.))
-        .children(bin(&shown, cx))
+        .children(bin.map(|bin| div().absolute().top_0().bottom_0().right(relative(1.)).mr(u(14.)).flex().items_center().child(bin)))
         .child(link(info.id, &theme))
         .child(div().flex().items_center().gap(u(6.)).children(actions(&shown, Size::Large, &theme, cx)));
     let top = div()
@@ -50,6 +55,8 @@ pub fn hero(shown: Shown, cx: &mut Context<ModelsPage>) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                // Long words end before the bin rather than under it.
+                .when(binned, |el| el.pr(u(BUTTON + 14.)))
                 .child(div().text_size(u(20.)).line_height(u(26.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).truncate().child(info.name))
                 .child(
                     div()
