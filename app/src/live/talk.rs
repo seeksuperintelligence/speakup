@@ -332,7 +332,14 @@ impl Live {
 
     pub(super) fn typing(&mut self, id: u64, event: TypistEvent, state: &mut State) {
         match event {
-            TypistEvent::Lit { word, caret } => return self.lights.word(word, caret),
+            TypistEvent::Lit { word, caret } if state.settings.glow => return self.lights.word(word, caret),
+            // The setting was switched off during the dictation: no more light, and even letters again.
+            TypistEvent::Lit { .. } => {
+                if let Some(typist) = self.take(id).and_then(|take| take.typist.as_ref()) {
+                    typist.glow(false);
+                }
+                return self.lights.clear();
+            }
             // The lights would stay over another app's window.
             TypistEvent::Paused { .. } => self.lights.clear(),
             TypistEvent::Resumed => {}
