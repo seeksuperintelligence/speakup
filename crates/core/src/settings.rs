@@ -10,6 +10,8 @@ pub struct Settings {
     pub trigger: Trigger,
     /// Type the words while they are being said, not after.
     pub live: bool,
+    /// While typing live, a soft light behind each new word. Settings from before it was there turn it on.
+    pub glow: bool,
     pub cleanup: Cleanup,
     /// Two letter code such as "en". `None` lets the model find out.
     pub language: Option<String>,
@@ -37,6 +39,7 @@ impl Default for Settings {
             shortcut: Shortcut::default(),
             trigger: Trigger::Hold,
             live: true,
+            glow: true,
             cleanup: Cleanup::Light,
             language: None,
             mic: MicChoice::SameAsMac,

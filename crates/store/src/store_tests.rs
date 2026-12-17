@@ -217,6 +217,18 @@ fn settings_survive_and_unknown_ones_do_no_harm() {
 }
 
 #[test]
+fn the_light_is_on_unless_turned_off() {
+    let dir = test_dir("settings-glow");
+    // Saved before the light was there.
+    fs::write(dir.join("settings.json"), r#"{ "live": true, "sounds": false }"#).unwrap();
+    assert!(Store::open(&dir).unwrap().settings().glow);
+    let store = Store::open(&dir).unwrap();
+    store.save_settings(&Settings { glow: false, ..Settings::default() }).unwrap();
+    drop(store);
+    assert!(!Store::open(&dir).unwrap().settings().glow);
+}
+
+#[test]
 fn broken_settings_are_kept_aside() {
     let dir = test_dir("settings-broken");
     fs::write(dir.join("settings.json"), "{ \"live\": fal").unwrap();
