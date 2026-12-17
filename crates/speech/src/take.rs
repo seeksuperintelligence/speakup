@@ -4,7 +4,7 @@
 use crate::agree::{continues_at, join, needs_space, split};
 use crate::redecode::{self, Redecode};
 use crate::sound::Sound;
-use crate::vad::{FRAME, Vad, activity};
+use crate::vad::{FRAME, Vad, activity, pause_end};
 use std::time::Instant;
 use transcribe_cpp as t;
 
@@ -251,8 +251,16 @@ fn stream(
                     sound.push(&a);
                     let quiet = activity(vad.probs(), begin / FRAME, 0.5, 2).quiet * FRAME;
                     let is_long = renew_after_ms.is_some_and(|limit| fed - begin > limit as usize * MS);
-                    if quiet > REST_MS * MS || (is_long && quiet > 500 * MS) {
-                        can_go_on(st.finalize())?;
+                    // A backlog can hold a long pause with words behind it. A stream that runs through
+                    // such a pause loses the first words after it, so it ends right at the pause.
+                    let pause = pause_end(vad.probs(), begin / FRAME, 0.5, 2, REST_MS * MS / FRAME).map(|end| end * FRAME);
+                    if pause.is_some() || (is_long && quiet > 500 * MS) {
+                        let to = pause.unwrap_or(sound.len()).clamp(fed, sound.len());
+                        let whole = to == fed || can_go_on(st.feed(sound.part(fed, to)))?.is_some();
+                        fed = to;
+                        if whole {
+                            can_go_on(st.finalize())?;
+                        }
                         emit(&st, take, fed, true);
                         break;
                     }

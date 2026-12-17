@@ -201,6 +201,23 @@ fn a_long_pause_writes_nothing_and_loses_nothing() {
     }
 }
 
+/// Sound that waited in the queue, for example while the model loaded, comes in big pieces. A long pause
+/// inside one piece must still end the stream, or the words after the pause are lost.
+#[test]
+#[ignore = "needs model files"]
+fn pauses_in_a_backlog_lose_nothing() {
+    let parts = ["Please send the report today.", "The meeting moved to Monday.", "Open the window and check the build."];
+    let r = ready(STREAMING);
+    for pause in [6.5, 7.0, 8.0] {
+        let pcm: Vec<f32> = parts.iter().flat_map(|part| [say(part), quiet(pause)].concat()).collect();
+        r.engine.begin(1);
+        r.play(&pcm);
+        r.engine.end();
+        let text = text(&r.answer(1));
+        assert_eq!(wrong(&parts.join(" "), &text), 0, "{pause} s: {text}");
+    }
+}
+
 #[test]
 #[ignore = "needs model files"]
 fn minutes_of_talking_stay_fast() {

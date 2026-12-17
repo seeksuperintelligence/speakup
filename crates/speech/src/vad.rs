@@ -113,6 +113,31 @@ pub fn activity(probs: &[f32], from: usize, on: f32, min_speech: usize) -> Activ
     a
 }
 
+/// The frame where the first pause of `len` quiet frames after speech is complete, looking from `from` on.
+/// Unlike [`activity`] it also finds a pause that more speech has already followed.
+pub fn pause_end(probs: &[f32], from: usize, on: f32, min_speech: usize, len: usize) -> Option<usize> {
+    let off = (on - 0.15).max(0.01);
+    let mut run: Option<usize> = None; // voiced frames of the current stretch
+    let mut spoke_until = None; // one past the last frame of speech
+    for (i, &p) in probs.iter().enumerate().skip(from) {
+        run = match run {
+            None if p >= on => Some(1),
+            Some(n) if p >= off => Some(n + 1),
+            Some(_) | None => None,
+        };
+        if run.is_some_and(|n| n >= min_speech) {
+            spoke_until = Some(i + 1);
+        }
+        if run.is_none()
+            && let Some(end) = spoke_until
+            && i + 1 - end >= len
+        {
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
 /// The quietest frame in `range`, for cutting speech that never pauses.
 pub fn quietest(probs: &[f32], range: std::ops::Range<usize>) -> Option<usize> {
     let r = range.start.min(probs.len())..range.end.min(probs.len());
@@ -159,6 +184,22 @@ mod tests {
         let a = activity(&p, 0, 0.5, 3);
         assert_eq!((a.speech, a.quiet, a.voiced), (Some((0, 20)), 12, 20));
         assert_eq!(activity(&[0.0, 0.9, 0.0], 0, 0.5, 3), Activity::default());
+    }
+
+    #[test]
+    fn finds_a_pause_that_speech_followed() {
+        let mut p = vec![0.01; 3];
+        p.extend([0.9; 5]);
+        p.extend([0.02; 2]);
+        p.extend([0.9; 1]); // a click does not end the pause
+        p.extend([0.02; 6]);
+        p.extend([0.9; 5]);
+        assert_eq!(pause_end(&p, 0, 0.5, 2, 8), Some(16));
+        assert_eq!(pause_end(&p, 0, 0.5, 2, 9), Some(17));
+        assert_eq!(pause_end(&p, 0, 0.5, 2, 10), None);
+        // the pause before the first word is no pause after speech
+        assert_eq!(pause_end(&p, 0, 0.5, 2, 3), Some(12));
+        assert_eq!(pause_end(&[0.01; 30], 0, 0.5, 2, 3), None);
     }
 
     #[test]
