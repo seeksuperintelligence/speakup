@@ -46,23 +46,37 @@ def llm(t, port=8179):
     out = json.load(urllib.request.urlopen(req, timeout=30))["choices"][0]["message"]["content"].strip()
     return re.sub(r"</?transcript>", "", out).strip('"').strip()
 
-def safe(src, out):
-    """Reject LLM output that drifted: answered instead of cleaned, or invented/dropped a lot."""
-    if not out: return False
-    a, b = src.lower().split(), out.lower().split()
-    if len(b) > len(a) * 1.15 + 3 or len(b) < len(a) * 0.5: return False
-    if difflib.SequenceMatcher(None, a, b).ratio() < 0.6: return False
-    # every real word in the output must have been spoken (numbers may be rewritten: "four oh four" -> 404)
-    words = lambda s: set(re.findall(r"[a-z]+", s.lower()))
-    new = [w for w in words(out) - words(src) if len(w) > 2]
-    return len(new) <= 1
+# The only words the AI may remove. Everything else you said stays, whatever the model returns.
+DROPPABLE = {("like",), ("you", "know"), ("i", "mean"), ("so",), ("well",), ("basically",), ("sort", "of"), ("kind", "of")}
+NUMBER_WORDS = set("zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                   "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million "
+                   "billion point and percent dollars".split())
+
+def norm(w): return re.sub(r"[^\w']", "", w.lower().replace("\u2019", "'"))
+
+def lock(src, out):
+    """Keep your words. The model may only add punctuation and capitals, drop fillers, and write numbers as digits."""
+    a, b = src.split(), out.split()
+    na, nb = [norm(w) for w in a], [norm(w) for w in b]
+    res = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, na, nb, autojunk=False).get_opcodes():
+        if op == "equal":
+            res += b[j1:j2]
+        elif op == "delete":
+            if tuple(na[i1:i2]) not in DROPPABLE: res += a[i1:i2]
+        elif op == "replace":
+            number = any(c.isdigit() for c in "".join(nb[j1:j2])) and all(w in NUMBER_WORDS for w in na[i1:i2]) \
+                     and re.fullmatch(r"[\d.,:%$]+", "".join(b[j1:j2]))
+            res += b[j1:j2] if number else a[i1:i2]
+        # "insert": words you never said are dropped
+    t = " ".join(res)
+    return t[:1].upper() + t[1:] if t else src
 
 def clean(raw, use_llm=True):
     r = rules(raw)
     if not use_llm or len(r.split()) < 3: return r
     try:
-        out = llm(r)
-        return out if safe(r, out) else r
+        return lock(r, llm(r))
     except Exception:
         return r
 
