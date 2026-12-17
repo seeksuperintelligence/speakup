@@ -205,6 +205,21 @@ fn main() {
         }
     }
 
+    // Every page at the scales the app picks for common displays, at the default and the smallest size.
+    for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        for zoom in [1., 1.17, 1.46] {
+            for (size, name) in [(DEFAULT_SIZE, "default"), (speakup::theme::WINDOW_MIN, "min")] {
+                studio.set(|state| state.settings.zoom = Some(zoom));
+                let window = studio.window(theme, (size.0 * zoom, size.1 * zoom));
+                for (section, page) in [(Section::Models, "models"), (Section::History, "history"), (Section::Settings, "settings")] {
+                    studio.go(window, section);
+                    studio.shot(window.into(), &format!("{look}-z{}-{name}-{page}", (zoom * 100.).round()));
+                }
+            }
+        }
+    }
+    studio.set(|state| state.settings.zoom = None);
+
     history::draw(&mut studio);
     settings::draw(&mut studio);
     pills(&mut studio);
