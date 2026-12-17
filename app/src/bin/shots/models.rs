@@ -1,88 +1,113 @@
-//! The Models page in every state.
+//! The Models page in every state. Positions are for the default window: rows start 104 from the top
+//! and are 68 high, the action is centred 15 left of the column's right edge (632), the gutter button 18 right of it.
 
 use crate::Studio;
-use gpui::{AnyWindowHandle, point, px};
+use gpui::{AnyWindowHandle, Pixels, Point, point, px};
 use speakup::{
-    state::{self, State},
+    state::{Engine, Permission, State},
     theme::Theme,
+    window::Section,
     window_state::DEFAULT_SIZE,
 };
-use speakup_core::{ModelInfo, ModelState};
+use speakup_core::ModelState;
 
-/// A dozen models, so that the list has to scroll, whatever the catalog has today.
-fn a_dozen(state: &mut State) {
-    let names = [
-        ("Parakeet Unified", "Types as you talk. The best place to start.", 477, 1, true),
-        ("Nemotron 3.5 Live", "Live typing in many languages.", 751, 32, true),
-        ("Nemotron Unified", "Live typing across Europe.", 740, 25, true),
-        ("Parakeet Ultra", "Very fast and accurate across Europe.", 486, 25, false),
-        ("Cohere Transcribe Nano", "Small, and good with accents.", 528, 14, false),
-        ("Whisper Large v3 Turbo", "The well known all-rounder.", 874, 99, false),
-        ("Qwen3 ASR 0.6B", "Strong on accents and noisy rooms.", 850, 30, false),
-        ("Qwen3 ASR 1.7B", "Strong on accents and noisy rooms.", 1440, 30, false),
-        ("Whisper Large v3", "Slower, and knows the most languages.", 1669, 99, false),
-        ("Cohere Transcribe 2.0", "The most accurate, if you have the space.", 1900, 14, false),
-    ];
-    let first = *state.models[0].info;
-    state.models = names
-        .into_iter()
-        .enumerate()
-        .map(|(ix, (name, about, mb, languages, live))| {
-            let id: &'static str = if ix == 0 { first.id } else { name };
-            let languages: &[&str] = if languages == 1 { &["en"] } else { &["xx"; 99][..languages] };
-            let info = ModelInfo { id, name, about, bytes: mb * 1_000_000, languages, live, wait: 0.2 + ix as f32 * 0.1, ..first };
-            state::Model { info: Box::leak(Box::new(info)), state: ModelState::Absent }
-        })
-        .collect();
-    let mut put = |ix: usize, to: ModelState| state.models[ix].state = to;
-    put(0, ModelState::Ready);
-    put(1, ModelState::Downloading { done: 323_000_000, speed: 18_000_000 });
-    put(2, ModelState::Paused { done: 323_000_000 });
-    put(3, ModelState::Failed { done: 212_000_000, why: "The connection dropped. Check your internet.".into() });
-    put(4, ModelState::Checking);
-    put(5, ModelState::Ready);
+fn row(ix: usize) -> f32 {
+    138. + 68. * ix as f32
+}
+fn gutter(ix: usize) -> Point<Pixels> {
+    point(px(650.), px(row(ix)))
+}
+fn name(ix: usize) -> Point<Pixels> {
+    point(px(120.), px(row(ix)))
+}
+
+/// One in use, one more downloaded, the rest not here.
+fn rest(state: &mut State) {
+    for (ix, model) in state.models.iter_mut().enumerate() {
+        model.state = if ix == 0 || ix == 3 { ModelState::Ready } else { ModelState::Absent };
+    }
+    state.settings.model = Some(state.models[0].info.id.into());
+}
+
+fn set(state: &mut State, ix: usize, to: ModelState) {
+    state.models[ix].state = to;
 }
 
 pub fn draw(studio: &mut Studio) {
     if !studio.filter.is_empty() && !studio.filter.contains("models") {
         return;
     }
+    let away = point(px(360.), px(DEFAULT_SIZE.1 - 70.));
     for (theme, look) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
         let window = studio.window(theme, DEFAULT_SIZE);
         let any: AnyWindowHandle = window.into();
-        studio.set(a_dozen);
-        studio.shot(any, &format!("{look}-models-dozen"));
-        studio.pointer(any, point(px(500.), px(400.)));
+        let shot = |studio: &mut Studio, state: &str| studio.shot(any, &format!("models-{look}-{state}"));
+        studio.go(window, Section::Models);
+        studio.pointer(any, away);
+
+        studio.set(rest);
+        shot(studio, "rest");
+
+        // Downloading, with the pointer on the row: the cancel cross shows in the gutter.
         studio.set(|state| {
-            a_dozen(state);
-            state.free_bytes = 600_000_000;
-            state.engine = state::Engine::Failed("This model could not be read. Delete it and download it again.".into());
+            rest(state);
+            let bytes = state.models[1].info.bytes;
+            set(state, 1, ModelState::Downloading { done: bytes * 43 / 100, speed: 18_000_000 });
         });
-        window.read_with(&studio.cx, |view, cx| view.models.read(cx).scroll.scroll_to_bottom()).ok();
-        studio.settle();
-        studio.shot(any, &format!("{look}-models-end"));
-        window.read_with(&studio.cx, |view, cx| view.models.read(cx).scroll.scroll_to_item(0)).ok();
-        studio.settle();
-        studio.shot(any, &format!("{look}-models-trouble"));
+        studio.pointer(any, name(1));
+        shot(studio, "downloading");
+        studio.pointer(any, away);
+
+        studio.set(|state| {
+            rest(state);
+            let bytes = state.models[1].info.bytes;
+            set(state, 1, ModelState::Paused { done: bytes * 43 / 100 });
+            set(state, 2, ModelState::Downloading { done: 0, speed: 0 });
+            set(state, 4, ModelState::Checking);
+        });
+        shot(studio, "paused");
+
+        studio.set(|state| {
+            rest(state);
+            set(state, 2, ModelState::Failed { done: 300_000_000, why: "The connection dropped".into() });
+            state.engine = Engine::Failed("The file could not be read, try again".into());
+        });
+        shot(studio, "failed");
+
+        studio.set(|state| {
+            rest(state);
+            state.free_bytes = 900_000_000;
+        });
+        shot(studio, "no-space");
+
+        // The pointer on a model that is here shows the bin; a click on it asks in place.
+        studio.set(rest);
+        studio.pointer(any, name(3));
+        shot(studio, "bin");
+        studio.click(any, gutter(3));
+        shot(studio, "delete");
+        studio.keys(any, &["escape"]);
+        shot(studio, "delete-escaped");
+        studio.pointer(any, away);
+
+        studio.set(|state| {
+            for model in &mut state.models {
+                model.state = ModelState::Absent;
+            }
+            state.settings.model = None;
+            state.engine = Engine::Empty;
+            state.allowed.microphone = Permission::Unasked;
+            state.allowed.accessibility = Permission::Unasked;
+        });
+        shot(studio, "first-launch");
 
         let small = studio.window(theme, (640., 480.));
-        studio.set(a_dozen);
-        studio.shot(small.into(), &format!("{look}-models-small"));
-        // Deleting the one in use, with the keyboard only.
-        studio.keys(small.into(), &["tab"; 7]);
-        studio.keys(small.into(), &["enter"]);
-        studio.shot(small.into(), &format!("{look}-models-delete"));
-        studio.keys(small.into(), &["tab"; 14]);
-        studio.shot(small.into(), &format!("{look}-models-tabbed"));
-
-        // The largest text in the smallest window.
-        for zoom in [1.3, 1.6] {
-            small.update(&mut studio.cx, |_, window, cx| {
-                window.set_rem_size(px(16. * zoom));
-                cx.notify();
-            }).ok();
-            studio.set(a_dozen);
-            studio.shot(small.into(), &format!("{look}-models-zoom-{zoom}"));
-        }
+        studio.go(small, Section::Models);
+        studio.set(|state| {
+            rest(state);
+            let bytes = state.models[1].info.bytes;
+            set(state, 1, ModelState::Downloading { done: bytes * 43 / 100, speed: 18_000_000 });
+        });
+        studio.shot(small.into(), &format!("models-{look}-small"));
     }
 }
