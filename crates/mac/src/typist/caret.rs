@@ -60,28 +60,43 @@ impl Caret {
         None
     }
 
+    /// Some apps give an empty cursor no height. Then it stands at the right edge of the letter before it.
     fn ask(&self, way: Way) -> Option<Mark> {
+        let edge = |r: [f64; 4]| Rect { x: r[0] + r[2], y: r[1], w: 0., h: r[3] };
         match way {
             Way::Range => {
                 let (at, len) = self.field.range("AXSelectedTextRange").ok()?;
                 (len == 0).then_some(())?;
-                Some(Mark { rect: self.field.range_bounds(at, 0).ok()?.into(), at: At::Range(at) })
+                let mut rect = Rect::from(self.field.range_bounds(at, 0).ok()?);
+                if rect.h <= 0. && at > 0 {
+                    rect = edge(self.field.range_bounds(at - 1, 1).ok()?);
+                }
+                Some(Mark { rect, at: At::Range(at) })
             }
             Way::Marker => {
                 let range = self.field.marker_range().ok()?;
-                Some(Mark { rect: self.field.marker_bounds(&range).ok()?.into(), at: At::Marker(range) })
+                let mut rect = Rect::from(self.field.marker_bounds(&range).ok()?);
+                if rect.h <= 0. {
+                    rect = edge(self.field.marker_before(&range).and_then(|before| self.field.marker_bounds(&before)).ok()?);
+                }
+                Some(Mark { rect, at: At::Marker(range) })
             }
         }
     }
 
-    /// The word between two marks of the cursor.
-    pub fn word(&mut self, before: &Mark, after: &Mark) -> Option<Rect> {
-        let own = match (&before.at, &after.at) {
-            (At::Range(a), At::Range(b)) if b > a => self.field.range_bounds(*a, b - a).ok(),
-            (At::Marker(a), At::Marker(b)) => self.field.marker_span(a, b).and_then(|span| self.field.marker_bounds(&span)).ok(),
+    /// The word between two marks of the cursor, `units` long in UTF-16. Without the first mark (an empty
+    /// field has no cursor to show) only the app's own bounds of the word can tell.
+    pub fn word(&mut self, before: Option<&Mark>, after: &Mark, units: usize) -> Option<Rect> {
+        let own = match (before.map(|b| &b.at), &after.at) {
+            (_, At::Range(end)) if *end >= units && units > 0 => self.field.range_bounds(end - units, units).ok(),
+            (Some(At::Marker(a)), At::Marker(b)) => self.field.marker_span(a, b).and_then(|span| self.field.marker_bounds(&span)).ok(),
             _ => None,
         };
-        let word = word_rect(before.rect, after.rect, own.map(Rect::from), self.line_left)?;
+        let own = own.map(Rect::from);
+        let Some(before) = before else {
+            return own.filter(|own| own.h > 0. && own.h <= after.rect.h * 1.5 && same_line(*own, after.rect) && own.w > 0.);
+        };
+        let word = word_rect(before.rect, after.rect, own, self.line_left)?;
         if !same_line(before.rect, after.rect) {
             self.line_left = Some(self.line_left.map_or(word.x, |left| left.min(word.x)));
         }

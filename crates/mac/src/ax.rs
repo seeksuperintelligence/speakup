@@ -165,6 +165,13 @@ impl Ax {
         let both = CFArray::<CFType>::from_retained_objects(&[start, end]);
         self.ask("AXTextMarkerRangeForUnorderedTextMarkers", &both)
     }
+    /// The previous character of a marker range, from its start back.
+    pub fn marker_before(&self, range: &CFType) -> AxResult<CFRetained<CFType>> {
+        let start = self.ask("AXStartTextMarkerForTextMarkerRange", range)?;
+        let before = self.ask("AXPreviousTextMarkerForTextMarker", &start)?;
+        let both = CFArray::<CFType>::from_retained_objects(&[before, start]);
+        self.ask("AXTextMarkerRangeForUnorderedTextMarkers", &both)
+    }
     pub fn text_in(&self, start: usize, len: usize) -> AxResult<String> {
         let range = CFRange { location: start as isize, length: len as isize };
         let range = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast::<c_void>()) }.ok_or(WRONG_TYPE)?;

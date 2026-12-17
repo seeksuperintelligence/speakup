@@ -68,6 +68,9 @@ struct Field {
     /// Only with `glow` on, so that nothing is asked otherwise.
     caret: Option<Caret>,
     start: Option<Mark>,
+    /// A word is being typed, this long in UTF-16 so far.
+    open: bool,
+    units: usize,
     lit: Vec<TypistEvent>,
 }
 
@@ -81,20 +84,24 @@ impl Desk for Field {
     }
     fn put(&mut self, text: &str) {
         self.poster.text(text);
+        self.units += text.encode_utf16().count();
         std::thread::sleep(BREATH);
     }
     fn word_starts(&mut self) {
         self.start = self.caret.as_mut().and_then(Caret::mark);
+        self.units = 0;
+        self.open = true;
     }
     fn word_ends(&mut self) {
-        let (Some(caret), Some(start)) = (&mut self.caret, self.start.take()) else { return };
+        let start = self.start.take();
+        let Some(caret) = self.caret.as_mut().filter(|_| std::mem::take(&mut self.open)) else { return };
         let Some(end) = caret.mark() else { return };
-        if let Some(word) = caret.word(&start, &end) {
+        if let Some(word) = caret.word(start.as_ref(), &end, self.units) {
             self.lit.push(TypistEvent::Lit { word, caret: end.rect });
         }
     }
     fn word_dropped(&mut self) {
-        self.start = None;
+        (self.start, self.open) = (None, false);
     }
 }
 
@@ -105,7 +112,7 @@ impl Typist {
     pub fn begin(events: impl Fn(TypistEvent) + Send + 'static) -> (Place, Typist) {
         let (place, target) = place::find();
         let field = target.and_then(|target| {
-            Some(Field { poster: Poster::new(target.pid)?, target, caret: None, start: None, lit: vec![] })
+            Some(Field { poster: Poster::new(target.pid)?, target, caret: None, start: None, open: false, units: 0, lit: vec![] })
         });
         let app = match &place {
             Place::Field { app, .. } | Place::Nowhere { app } => app.clone(),
