@@ -145,7 +145,7 @@ impl Render for ModelsPage {
         let (width, height) = card_size(window);
         // Too narrow for the icon of Download next to the accuracy.
         let narrow = width < 266.;
-        let mut rest = shown.into_iter().map(|shown| fade(shown.info.id, card::card(shown, height, narrow, cx))).collect::<Vec<_>>().into_iter();
+        let mut rest = shown.into_iter().map(|shown| fade("grid", shown.info.id, card::card(shown, height, narrow, cx))).collect::<Vec<_>>().into_iter();
         let mut rows = Vec::new();
         while let Some(first) = rest.next() {
             rows.push(div().flex().gap(u(GAP)).child(first).children(rest.next()));
@@ -154,19 +154,21 @@ impl Render for ModelsPage {
             .flex()
             .flex_col()
             .gap(u(GAP))
-            .child(fade(hero.info.id, card::hero(hero, cx)))
+            .child(fade("hero", hero.info.id, card::hero(hero, cx)))
             .children(rows);
         page("models", "Models", content, cx)
     }
 }
 
-/// A card that shows a model it did not show a moment ago comes in with a short fade.
-fn fade(id: &'static str, card: AnyElement) -> AnyElement {
+/// A card that shows a model it did not show a moment ago comes in with a short fade. The animation is
+/// kept by its id, so the id says where the card is too: a model that moves between the grid and the
+/// large card is new there and fades in.
+fn fade(place: &'static str, id: &'static str, card: AnyElement) -> AnyElement {
     div()
         .flex_1()
         .min_w_0()
         .child(card)
-        .with_animation(id, Animation::new(Duration::from_millis(180)), |el, t| el.opacity(t))
+        .with_animation(gpui::ElementId::Name(format!("{place}-{id}").into()), Animation::new(Duration::from_millis(180)), |el, t| el.opacity(t))
         .into_any_element()
 }
 
