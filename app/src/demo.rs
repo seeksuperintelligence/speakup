@@ -226,14 +226,15 @@ impl Backend for Demo {
             Command::Delete(id) => {
                 let (gone, kept) = std::mem::take(&mut state.history).into_iter().partition(|e| e.id == id);
                 state.history = kept;
-                state.deleted = Some(Deleted { entries: gone, at: Instant::now() });
+                state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: None });
             }
             Command::DeleteAll => {
                 let gone = std::mem::take(&mut state.history);
-                state.deleted = Some(Deleted { entries: gone, at: Instant::now() });
+                state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: None });
             }
             Command::UndoDelete => {
                 if let Some(deleted) = state.deleted.take() {
+                    state.settings.keep = deleted.keep.unwrap_or(state.settings.keep);
                     state.history.extend(deleted.entries);
                     state.history.sort_by_key(|e| std::cmp::Reverse(e.id));
                 }
@@ -281,9 +282,12 @@ impl Backend for Demo {
         }
     }
 
-    fn changed(&mut self, _: &Settings, state: &mut State, _: &mut Context<State>) {
-        if let Keep::Last(n) = state.settings.keep {
-            state.history.truncate(n as usize);
+    fn changed(&mut self, before: &Settings, state: &mut State, _: &mut Context<State>) {
+        if let Keep::Last(n) = state.settings.keep
+            && state.history.len() > n as usize
+        {
+            let gone = state.history.split_off(n as usize);
+            state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: Some(before.keep) });
         }
         if state.settings.mic == MicChoice::SameAsMac {
             log::debug!("demo: the microphone follows the Mac");

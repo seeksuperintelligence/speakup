@@ -5,7 +5,7 @@
 //! pretends, so every screen can be looked at and tested without any of that.
 
 use gpui::{App, AppContext as _, Context, Entity, Global, SharedString};
-use speakup_core::{Entry, Mic, ModelInfo, ModelState, Settings, catalog::CATALOG};
+use speakup_core::{Entry, Keep, Mic, ModelInfo, ModelState, Settings, catalog::CATALOG};
 use std::{
     collections::HashMap,
     sync::{
@@ -63,6 +63,9 @@ pub enum Engine {
 pub struct Deleted {
     pub entries: Vec<Entry>,
     pub at: Instant,
+    /// Keep history was lowered and that deleted these. Undo puts the setting back too, or the next
+    /// dictation would delete them again.
+    pub keep: Option<Keep>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

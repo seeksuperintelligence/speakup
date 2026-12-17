@@ -36,7 +36,7 @@ pub fn draw(studio: &mut Studio) {
 
         studio.set(|state| {
             let entries = vec![state.history[0].clone()];
-            state.deleted = Some(speakup::state::Deleted { entries, at: std::time::Instant::now() });
+            state.deleted = Some(speakup::state::Deleted { entries, at: std::time::Instant::now(), keep: None });
         });
         studio.shot(any, &name("undo"));
 

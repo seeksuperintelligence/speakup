@@ -1,12 +1,12 @@
 //! What a changed setting does, and what moves over from the old app.
 
 use super::{Happened, Live};
-use crate::state::{Engine as EngineState, State};
+use crate::state::{Deleted, Engine as EngineState, State};
 use speakup_core::{Cleanup, Keep, ModelState, Settings, Trigger};
 use speakup_mac::login;
 use speakup_speech::{Speech, Wishes};
 use speakup_store::{self as store, Store};
-use std::path::Path;
+use std::{path::Path, time::Instant};
 
 /// Shortcut and history of the app this one replaces. It only reads there.
 pub fn import(store: &Store, settings: &mut Settings) {
@@ -41,7 +41,7 @@ impl Live {
             state.settings.start_at_login = login::is_on();
         }
         if now.keep != before.keep {
-            self.shorten(state);
+            self.lowered(before.keep, state);
         }
         if now.mic != before.mic && self.meters.is_some() {
             self.watch_mics(true, state);
@@ -55,7 +55,18 @@ impl Live {
         }
     }
 
-    /// Deletes what is over the limit, without a way back: that was asked before.
+    /// Keep history was set lower: what is over the new limit goes, with "Undo" in the footer.
+    fn lowered(&mut self, before: Keep, state: &mut State) {
+        let Keep::Last(limit) = state.settings.keep else { return };
+        if state.history.len() <= limit as usize {
+            return;
+        }
+        let gone = state.history.split_off(limit as usize);
+        self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
+        state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: Some(before) });
+    }
+
+    /// Deletes what is over the limit after a new dictation, the oldest first, as the setting says.
     pub(super) fn shorten(&mut self, state: &mut State) {
         let Keep::Last(limit) = state.settings.keep else { return };
         let gone: Vec<u64> = state.history.iter().skip(limit as usize).map(|entry| entry.id).collect();

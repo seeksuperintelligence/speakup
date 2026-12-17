@@ -193,6 +193,10 @@ impl Backend for Live {
             Command::DeleteAll => self.forget(|_| true, state),
             Command::UndoDelete => {
                 if let Some(deleted) = state.deleted.take() {
+                    if let Some(keep) = deleted.keep {
+                        state.settings.keep = keep;
+                        self.save(state);
+                    }
                     self.store.restore(&deleted.entries);
                     state.history = self.store.history();
                 }
@@ -398,7 +402,7 @@ impl Live {
             return;
         }
         self.store.delete(&gone.iter().map(|entry| entry.id).collect::<Vec<_>>());
-        state.deleted = Some(Deleted { entries: gone, at: Instant::now() });
+        state.deleted = Some(Deleted { entries: gone, at: Instant::now(), keep: None });
     }
 }
 
