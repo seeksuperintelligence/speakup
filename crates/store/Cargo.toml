@@ -1,0 +1,15 @@
+[package]
+name = "speakup-store"
+description = "Settings, history and downloaded models on disk."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+speakup-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2.191"
+core-foundation = "0.10.1"
