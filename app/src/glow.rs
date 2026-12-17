@@ -251,9 +251,11 @@ impl Glow {
         self.lit_until = self.lit_until.max(until);
         self.cancel_hide();
         let delay = self.lit_until - CACurrentMediaTime() + 0.05;
-        // SAFETY: orderOut: takes one object argument, and nil is allowed.
+        // In the common modes, so that the panel also goes while a menu is open or a window is dragged.
+        let modes = NSArray::from_retained_slice(&[NSString::from_str("kCFRunLoopCommonModes")]);
+        // SAFETY: orderOut: takes one object argument, and nil is allowed; the modes are an array of strings.
         let _: () = unsafe {
-            msg_send![&*self.panel, performSelector: sel!(orderOut:), withObject: None::<&AnyObject>, afterDelay: delay]
+            msg_send![&*self.panel, performSelector: sel!(orderOut:), withObject: None::<&AnyObject>, afterDelay: delay, inModes: &*modes]
         };
     }
 
