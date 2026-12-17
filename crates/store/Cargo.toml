@@ -11,5 +11,6 @@ anyhow.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+plist = "1.10.5"
 libc = "0.2.191"
 core-foundation = "0.10.1"
