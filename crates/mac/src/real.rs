@@ -246,3 +246,36 @@ fn hears_the_shortcut() {
     assert_eq!((next(&events), next(&events)), (Some(KeyEvent::Down), Some(KeyEvent::Up)));
     drop(keys);
 }
+
+/// Types into a window in the background that the test script opened, as a rehearsal does, with the
+/// light on. The script names the app with `SPEAKUP_TARGET` and the text with `GLOW_TEXT`, and checks
+/// the printed rectangles against the window's own. Text arrives in pieces, as the engine hands it over.
+#[cfg(feature = "rehearsal")]
+#[test]
+#[ignore = "types into a window that a test script opened"]
+fn glow_in_a_background_window() {
+    unsafe { NSApplicationLoad() };
+    let text = std::env::var("GLOW_TEXT").expect("GLOW_TEXT");
+    let (lit, events) = channel();
+    let (place, typist) = Typist::begin(move |event| {
+        let _ = lit.send(event);
+    });
+    assert!(matches!(place, Place::Field { .. }), "{place:?}");
+    let pid: i32 = std::env::var("SPEAKUP_TARGET").unwrap().parse().unwrap();
+    let frame = Ax::app(pid).element("AXFocusedUIElement").and_then(|field| field.frame()).unwrap();
+    println!("FRAME {} {} {} {}", frame[0], frame[1], frame[2], frame[3]);
+    typist.glow(true);
+    let mut so_far = String::new();
+    for word in text.split_inclusive(' ') {
+        so_far += word;
+        typist.set(&so_far);
+        sleep(160);
+    }
+    let report = typist.finish(&text);
+    assert_eq!(report.typed, text);
+    while let Ok(event) = events.try_recv() {
+        if let TypistEvent::Lit { word: w, caret: c } = event {
+            println!("LIT {} {} {} {} CARET {} {} {} {}", w.x, w.y, w.w, w.h, c.x, c.y, c.w, c.h);
+        }
+    }
+}
