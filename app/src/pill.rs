@@ -35,6 +35,9 @@ const PILL_HEIGHT: f32 = 44.;
 const WIDEST: f32 = 480.;
 /// How long the pill takes to leave.
 const FADE: Duration = Duration::from_millis(170);
+/// The window goes a little later, so its last picture is an empty one. The next time it is shown,
+/// that picture can be there for a moment before the first new one.
+const HIDE_AFTER: Duration = Duration::from_millis(260);
 /// A microphone that opens faster than this never shows the flat dots.
 const PATIENCE: Duration = Duration::from_millis(80);
 /// The last sound runs out of the waveform before the pill says that it is still working.
@@ -590,10 +593,12 @@ impl Pill {
     fn hide(&mut self, cx: &mut App) -> Result<()> {
         let window = self.window;
         self.hiding = Some(cx.spawn(async move |cx| {
-            cx.background_executor().timer(FADE).await;
+            cx.background_executor().timer(HIDE_AFTER).await;
             cx.update(|cx| {
                 window
-                    .update(cx, |_, window, _| {
+                    .update(cx, |view, window, _| {
+                        // Also when no frame came to finish the fade, for example on a locked screen.
+                        view.gone();
                         if let Some(native) = mac::ns_window(window) {
                             mac::hide(&native);
                         }
