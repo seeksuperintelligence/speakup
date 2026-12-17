@@ -464,6 +464,9 @@ impl Live {
         let Some(take) = self.listening() else { return };
         take.ending = true;
         take.shown = true;
+        if let Some(typist) = &take.typist {
+            typist.ending();
+        }
         take.entry.seconds = take.started.elapsed().as_secs_f32();
         let (id, opened) = (take.id, take.recording.is_some());
         state.phase = Phase::Finishing;

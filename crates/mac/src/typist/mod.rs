@@ -45,6 +45,7 @@ pub struct Report {
 enum Message {
     Glow(bool),
     Set(String),
+    Ending,
     UserTyped,
     UserClicked,
     Finish(String, Sender<Report>),
@@ -136,6 +137,11 @@ impl Typist {
         self.tell(Message::Set(text.into()));
     }
 
+    /// The key is up. The words the engine still hears are typed without waiting for the next ones.
+    pub fn ending(&self) {
+        self.tell(Message::Ending);
+    }
+
     /// The user pressed a key of their own. Typing waits until one second after the last one.
     pub fn user_is_typing(&self) {
         self.tell(Message::UserTyped);
@@ -178,6 +184,7 @@ fn work(mut field: Option<Field>, app: Option<String>, inbox: &Receiver<Message>
                 }
             }
             Ok(Message::Set(text)) => flow.set(&text, Instant::now()),
+            Ok(Message::Ending) => flow.ending(Instant::now()),
             Ok(Message::UserTyped) => flow.user_typed(Instant::now()),
             Ok(Message::UserClicked) => flow.user_clicked(),
             Ok(Message::Finish(text, reply)) => {

@@ -11,8 +11,9 @@ const USER_PAUSE: Duration = Duration::from_secs(1);
 const FIRST_GAP: Duration = Duration::from_millis(160);
 /// A piece is typed out within this, however long the engine took for the next one, so nothing piles up.
 const LONGEST: Duration = Duration::from_millis(180);
-/// After the key is up, the rest goes out within this.
-const LAST: Duration = Duration::from_millis(120);
+/// After the key is up, the rest goes out within this. The letters are spread to the very end of it, and
+/// the promise is 120 ms, so this leaves room for a slow app.
+const LAST: Duration = Duration::from_millis(80);
 /// Slower than this per letter looks like somebody typing, not like words flowing in.
 const SLOWEST: Duration = Duration::from_millis(18);
 /// Faster than this per step, several letters go out at once.
@@ -66,6 +67,8 @@ pub struct Flow {
     /// The open word has more than punctuation. Punctuation that the engine adds to a word a moment later is
     /// not a word of its own, and a light behind a lone comma looks like a smudge.
     word_letters: bool,
+    /// The key is up: what still comes goes out quickly.
+    ending: bool,
     /// The last word is complete and is measured then.
     word_close: Option<Instant>,
 }
@@ -86,6 +89,7 @@ impl Default for Flow {
             next: None,
             word_open: false,
             word_letters: false,
+            ending: false,
             word_close: None,
         }
     }
@@ -103,7 +107,8 @@ impl Flow {
                 self.gap = (self.gap * 3 + gap) / 4;
             }
             self.last_set = Some(now);
-            self.deadlines.push((text.len(), now + self.gap.min(LONGEST)));
+            let within = if self.ending { LAST } else { self.gap.min(LONGEST) };
+            self.deadlines.push((text.len(), now + within));
         }
         self.want = text.to_string();
     }
@@ -113,12 +118,18 @@ impl Flow {
         self.glow = on;
     }
 
-    /// The key is up: whatever is left goes out quickly.
-    pub fn finish(&mut self, text: &str, now: Instant) {
-        self.set(text, now);
+    /// The key is up: whatever is left, and whatever the engine still hears, goes out quickly.
+    pub fn ending(&mut self, now: Instant) {
+        self.ending = true;
         for (_, at) in &mut self.deadlines {
             *at = (*at).min(now + LAST);
         }
+    }
+
+    /// The last words.
+    pub fn finish(&mut self, text: &str, now: Instant) {
+        self.ending(now);
+        self.set(text, now);
     }
 
     pub fn user_typed(&mut self, now: Instant) {
@@ -323,7 +334,12 @@ mod tests {
         while t <= Duration::from_millis(end) {
             while i < events.len() && Duration::from_millis(events[i].0) <= t {
                 let text = events[i].1.unwrap_or_else(|| sets.last().unwrap().1);
-                if events[i].1.is_some() { flow.set(text, start + t) } else { flow.finish(text, start + t) }
+                match events[i].1 {
+                    // The key goes up.
+                    Some("") => flow.ending(start + t),
+                    Some(_) => flow.set(text, start + t),
+                    None => flow.finish(text, start + t),
+                }
                 i += 1;
             }
             desk.now = t;
@@ -446,6 +462,21 @@ mod tests {
         assert_eq!(desk.field, "Hello, “so”");
         let words: String = desk.log.iter().filter(|(_, e)| ["<", ">", "x"].contains(&e.as_str())).map(|(_, e)| e.as_str()).collect();
         assert_eq!(words, "<><x<>");
+    }
+
+    #[test]
+    fn after_the_key_is_up_words_come_quickly() {
+        let sets = [(0, "One two"), (150, "One two three"), (300, "One two three four"), (450, "One two three four five six seven")];
+        // The engine handed over a piece every 150 ms, so a piece is spread over that long.
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        drive(&mut flow, &mut desk, &sets, None, 2000);
+        let last_letter = |desk: &Pretend| desk.log.iter().filter(|(_, e)| e.len() == 1 && !"<>x".contains(e.as_str())).last().unwrap().0;
+        assert!(last_letter(&desk) > Duration::from_millis(450 + 120), "{:?}", last_letter(&desk));
+        // With the key up at 400 ms, the last piece goes out within `LAST`.
+        let (mut flow, mut desk) = (glowing(), Pretend::default());
+        drive(&mut flow, &mut desk, &[sets[0], sets[1], sets[2], (400, ""), sets[3]], None, 2000);
+        assert_eq!(desk.field, sets[3].1);
+        assert!(last_letter(&desk) <= Duration::from_millis(450) + LAST, "{:?}", last_letter(&desk));
     }
 
     #[test]
