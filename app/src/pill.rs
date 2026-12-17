@@ -54,6 +54,16 @@ fn white() -> Hsla {
     rgb(0xf9fafb).into()
 }
 
+const TOP: u32 = 0x17171a;
+const BOTTOM: u32 = 0x0c0c0e;
+
+/// The colour of the pill at a height, 0 at the top and 1 at the bottom.
+fn shade(height: f32) -> Hsla {
+    let (top, bottom) = (rgb(TOP), rgb(BOTTOM));
+    let mix = |from: f32, to: f32| from + (to - from) * height;
+    gpui::Rgba { r: mix(top.r, bottom.r), g: mix(top.g, bottom.g), b: mix(top.b, bottom.b), a: 1. }.into()
+}
+
 fn system(weight: gpui::FontWeight) -> Font {
     let mut font = font(".SystemUIFont");
     font.weight = weight;
@@ -378,7 +388,6 @@ impl PillView {
         let left = -hidden(width) + self.slide.at;
         let soft = ((-left) / 12.).clamp(0., 1.).max(if cut > 0 { 1. } else { 0. });
 
-        let base: Hsla = rgb(0x121215).into();
         div()
             .relative()
             .flex_none()
@@ -394,11 +403,15 @@ impl PillView {
                 })
                 .size_full(),
             )
-            .child(div().absolute().left_0().top_0().h_full().w(px(36.)).opacity(soft).bg(linear_gradient(
-                90.,
-                linear_color_stop(base, 0.),
-                linear_color_stop(base.opacity(0.), 1.),
-            )))
+            .children((0..6).map(|ix| {
+                // In thin stripes, each in the colour the pill has at that height, so the edge has no box.
+                let base = shade((10. + 4. * ix as f32 + 2.) / PILL_HEIGHT);
+                div().absolute().left_0().top(px(4. * ix as f32)).h(px(4.)).w(px(36.)).opacity(soft).bg(linear_gradient(
+                    90.,
+                    linear_color_stop(base, 0.),
+                    linear_color_stop(base.opacity(0.), 1.),
+                ))
+            }))
             .into_any_element()
     }
 }
@@ -448,7 +461,7 @@ impl Render for PillView {
                 .w(px(self.width.at))
                 .h(px(PILL_HEIGHT))
                 .rounded(px(PILL_HEIGHT / 2.))
-                .bg(linear_gradient(180., linear_color_stop(rgb(0x17171a), 0.), linear_color_stop(rgb(0x0c0c0e), 1.)))
+                .bg(linear_gradient(180., linear_color_stop(rgb(TOP), 0.), linear_color_stop(rgb(BOTTOM), 1.)))
                 // A dark line outside for white pages and a light one inside for dark windows.
                 .shadow(vec![shadow(0x00000099, 0., 0., 1.), shadow(0x00000057, 10., 26., 0.), shadow(0x00000042, 3., 8., 0.)])
                 .opacity(self.shown)
