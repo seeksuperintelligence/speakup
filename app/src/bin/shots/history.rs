@@ -2,7 +2,7 @@
 
 use crate::Studio;
 use gpui::{AnyWindowHandle, Keystroke, point, px};
-use speakup::{state, theme::Theme, window::Section, window_state::DEFAULT_SIZE};
+use speakup::{pages::history, state, theme::Theme, window::Section, window_state::DEFAULT_SIZE};
 use std::time::{Duration, Instant};
 
 pub fn draw(studio: &mut Studio) {
@@ -19,14 +19,14 @@ pub fn draw(studio: &mut Studio) {
         studio.pointer(any, at(360., 20.));
         studio.shot(any, &name("normal"));
 
-        studio.pointer(any, at(400., 176.));
+        studio.pointer(any, at(500., 123.));
         studio.settle();
         studio.shot(any, &name("pointer"));
-        studio.click(any, at(588., 176.));
+        studio.click(any, at(814., 123.));
         studio.shot(any, &name("copied"));
-        studio.click(any, at(200., 176.));
+        studio.click(any, at(300., 123.));
         studio.shot(any, &name("heard"));
-        studio.click(any, at(200., 176.));
+        studio.click(any, at(300., 123.));
         studio.pointer(any, at(360., 20.));
 
         studio.keys(any, &["down", "down", "down"]);
@@ -52,8 +52,9 @@ pub fn draw(studio: &mut Studio) {
         });
         studio.shot(any, &name("long"));
     }
-    many(studio);
-    for (size, zoom, name) in [((640., 480.), 1., "history-small"), ((720., 560.), 1.6, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
+    many(studio, Theme::dark(), "dark");
+    many(studio, Theme::light(), "light");
+    for (size, zoom, name) in [((760., 540.), 1., "history-small"), ((900. * 1.46, 640. * 1.46), 1.46, "history-zoomed"), ((1300., 800.), 1., "history-wide")] {
         studio.set(|state| state.settings.zoom = Some(zoom));
         let window = studio.window(Theme::dark(), size);
         studio.go(window, Section::History);
@@ -61,22 +62,31 @@ pub fn draw(studio: &mut Studio) {
     }
 }
 
-/// Five thousand entries: how long one frame takes while moving, searching and scrolling.
-fn many(studio: &mut Studio) {
+/// Two thousand entries: how long one frame takes while moving, searching and scrolling, and how many
+/// rows the list builds for one frame, which shows that it builds only those on screen.
+fn many(studio: &mut Studio, theme: Theme, look: &str) {
+    const MANY: usize = 2000;
     studio.set(|state| {
         let some = state.history.clone();
-        state.history = (0..5000)
+        state.history = (0..MANY)
             .map(|ix| {
                 let entry = &some[ix % some.len()];
-                speakup_core::Entry { id: 9000 - ix as u64, at: entry.at - ix as i64 * 2500, text: format!("{} Number {ix}.", entry.text), ..entry.clone() }
+                speakup_core::Entry { id: 9000 - ix as u64, at: some[0].at - ix as i64 * 2500, text: format!("{} Number {ix}.", entry.text), ..entry.clone() }
             })
             .collect();
     });
     let started = Instant::now();
-    let window = studio.window(Theme::dark(), DEFAULT_SIZE);
+    let window = studio.window(theme, DEFAULT_SIZE);
     let any: AnyWindowHandle = window.into();
     studio.go(window, Section::History);
-    println!("5000 entries: opened in {:?}", started.elapsed());
+    println!("{MANY} entries: opened in {:?}", started.elapsed());
+    let built = |studio: &mut Studio, what: &str| {
+        history::take_built();
+        studio.cx.update_window(any, |_, window, cx| window.draw(cx).clear(cx)).ok();
+        println!("{MANY} entries, {what}: one frame built {} rows", history::take_built());
+    };
+    built(studio, "at the top");
+    studio.shot(any, &format!("history-{look}-many"));
     let time = |studio: &mut Studio, what: &str, key: &'static str| {
         let mut times: Vec<Duration> = (0..20)
             .map(|_| {
@@ -94,18 +104,23 @@ fn many(studio: &mut Studio) {
             })
             .collect();
         times.sort();
-        println!("5000 entries: {what} {:?}, slowest {:?}", times[10], times[19]);
+        println!("{MANY} entries: {what} {:?}, slowest {:?}", times[10], times[19]);
     };
     time(studio, "arrow", "down");
     time(studio, "page", "pagedown");
     time(studio, "delete", "backspace");
-    studio.shot(any, "history-many-scrolled");
+    studio.settle();
+    built(studio, "scrolled");
+    studio.shot(any, &format!("history-{look}-many-scrolled"));
     time(studio, "end and back", "end");
-    studio.shot(any, "history-many-end");
+    studio.settle();
+    built(studio, "at the end");
+    studio.shot(any, &format!("history-{look}-many-end"));
     studio.keys(any, &["cmd-f"]);
     time(studio, "search", "e");
-    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "4", "9", "9", "4"]);
-    studio.shot(any, "history-many-search");
+    studio.keys(any, &["cmd-a", "m", "u", "t", "e", "x", "space", "1", "9", "9", "7"]);
+    built(studio, "searching");
+    studio.shot(any, &format!("history-{look}-many-search"));
     // Leave nothing behind for the pictures after these.
     studio.cx.update(|cx| state::state(cx).update(cx, |state, _| state.deleted = None));
 }
