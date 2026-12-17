@@ -7,11 +7,11 @@ use crate::{
     assets::{Icon, icon},
     pages::{
         label,
-        models::{Doing, bottom_fade, checked, even_digits, languages, once, page_link, progress_line, sentence, slot, switched_off},
+        models::{Doing, KeyboardFollow, bottom_fade, checked, even_digits, languages, once, page_link, progress_line, sentence, slot, switched_off},
         size,
     },
     state::{self, Command, Engine, Model, Outcome, Permission, Phase, Problem, State},
-    theme::{ActiveTheme, PAGE_LEFT, PAGE_RIGHT, RADIUS, SERIF, Theme, u},
+    theme::{ActiveTheme, BASE_REM, PAGE_LEFT, PAGE_RIGHT, RADIUS, SERIF, Theme, u},
     widgets::{Button, ButtonKind, Scrollbar, focus_ring},
     window::shortcut_line,
 };
@@ -29,6 +29,7 @@ const ROW: f32 = 32.;
 pub struct WelcomePage {
     scroll: ScrollHandle,
     words_scroll: ScrollHandle,
+    keyboard: KeyboardFollow,
     picked: Option<&'static str>,
     all: bool,
     /// Back to the list although a model is ready.
@@ -49,6 +50,7 @@ impl WelcomePage {
         Self {
             scroll: ScrollHandle::new(),
             words_scroll: ScrollHandle::new(),
+            keyboard: KeyboardFollow::default(),
             picked: None,
             all: false,
             choosing: false,
@@ -140,55 +142,52 @@ impl WelcomePage {
 
     // --------------------------------------------------------------------------- pick a model
 
-    fn picker(&self, models: &[Seen], cx: &mut Context<Self>) -> Div {
+    fn picker(&self, models: &[Seen], narrow: bool, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = *cx.theme();
         let Some(picked) = models.iter().find(|m| Some(m.info.id) == self.picked).or(models.first()) else {
-            return div();
+            return Vec::new();
         };
         let fold = !self.all && models.len() > ROWS;
         let shown = if fold { ROWS - 1 } else { models.len() };
-        let list = div()
-            .id("models")
-            .role(Role::RadioGroup)
-            .aria_label("Speech model")
-            .mt(u(10.))
-            .mx(u(-10.))
-            .flex()
-            .flex_col()
-            .children(models[..shown].iter().map(|model| self.option(model, model.info.id == picked.info.id, cx)))
-            .when(fold, |el| {
-                el.child(
-                    line_button("all", format!("All {} models", models.len()), &theme)
-                        .child(div().w(u(28.)).flex_none().child(icon(Icon::UpDown, 16.).text_color(theme.text_3)))
-                        .child(div().text_color(theme.text_2).child(format!("All {} models", models.len())))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.all = true;
-                            cx.notify();
-                        })),
-                )
-            });
         // One filled button on the page: the next thing to do.
         let kind = if models.iter().any(|m| m.state != ModelState::Absent) { ButtonKind::Plain } else { ButtonKind::Primary };
-        div()
-            .child(title("Pick a speech model", page_link(picked.info, true, &theme)))
-            .child(list)
-            .child(
-                div()
-                    .mt(u(7.))
-                    .h(u(40.))
-                    .flex()
-                    .items_center()
-                    .gap(u(8.))
-                    .pl(u(28.))
-                    .child(div().flex_1().min_w_0().child(sentence(picked.info, &picked.state, picked.wrong.as_ref(), &theme)))
-                    .child(slot(picked.info, picked.doing, kind, cx)),
-            )
-            .child(
-                div().mt(u(16.)).h(px(2.)).child(progress_line(picked.info, &picked.state, picked.doing, true, &theme)),
-            )
+        let link = div().mr(u(-4.)).child(page_link(picked.info, true, &theme));
+        let mut steps = vec![title("Pick a speech model", link).mb(u(10.))];
+        for model in &models[..shown] {
+            steps.push(div().mx(u(-10.)).child(self.option(model, model.info.id == picked.info.id, narrow, cx)));
+        }
+        if fold {
+            let name = format!("All {} models", models.len());
+            let all = line_button("all", name.clone(), &theme)
+                .text_color(theme.text_2)
+                .child(div().w(u(28.)).flex_none().child(icon(Icon::UpDown, 16.).text_color(theme.text_3)))
+                .child(name)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.all = true;
+                    cx.notify();
+                }));
+            steps.push(div().mx(u(-10.)).child(all));
+        }
+        let said = sentence(picked.info, &picked.state, picked.wrong.as_ref(), &theme);
+        steps.push(
+            div()
+                .child(
+                    div()
+                        .mt(u(7.))
+                        .min_h(u(40.))
+                        .flex()
+                        .items_center()
+                        .gap(u(8.))
+                        .pl(u(28.))
+                        .child(div().flex_1().min_w_0().child(said))
+                        .child(slot(picked.info, picked.doing, kind, cx)),
+                )
+                .child(div().mt(u(16.)).h(px(2.)).child(progress_line(picked.info, &picked.state, picked.doing, true, &theme))),
+        );
+        steps
     }
 
-    fn option(&self, model: &Seen, on: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn option(&self, model: &Seen, on: bool, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = *cx.theme();
         let info = model.info;
         let about = match (languages(info), info.live) {
@@ -198,7 +197,7 @@ impl WelcomePage {
             (None, false) => String::new(),
         };
         // The size, until there is something more useful to say.
-        let end = div().flex_none().font_features(even_digits());
+        let end = div().flex_none().ml(u(8.)).font_features(even_digits());
         let end = match &model.state {
             ModelState::Downloading { done, .. } => end.child(format!("{}%", done * 100 / info.bytes.max(1))),
             ModelState::Ready => end.child(icon(Icon::Check, 16.).text_color(theme.accent_text)),
@@ -210,7 +209,7 @@ impl WelcomePage {
             .text_color(if on { theme.text } else { theme.text_2 })
             .when(on, |el| el.bg(theme.fill_2))
             .child(div().w(u(28.)).flex_none().child(radio(on, &theme)))
-            .child(label(info.name).w(u(170.)).mr(u(8.)).flex_none().truncate())
+            .child(label(info.name).w(u(if narrow { 160. } else { 170. })).mr(u(8.)).flex_none().truncate())
             .child(div().flex_1().min_w_0().truncate().text_color(if on { theme.text_2 } else { theme.text_3 }).child(about))
             .child(end.text_color(if on { theme.text_2 } else { theme.text_3 }))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -263,10 +262,12 @@ impl WelcomePage {
         div()
             .child(title(
                 "Try it",
-                Button::new("other-models").kind(ButtonKind::Quiet).label("Other models").on_click(cx.listener(|this, _, _, cx| {
-                    this.choosing = true;
-                    cx.notify();
-                })),
+                div().mr(u(-11.)).child(Button::new("other-models").kind(ButtonKind::Quiet).label("Other models").on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.choosing = true;
+                        cx.notify();
+                    }),
+                )),
             ))
             .child(
                 div()
@@ -282,7 +283,7 @@ impl WelcomePage {
             .child(
                 div()
                     .mt(u(7.))
-                    .h(u(40.))
+                    .min_h(u(40.))
                     .flex()
                     .items_center()
                     .gap(u(8.))
@@ -325,18 +326,15 @@ impl WelcomePage {
 
     // ---------------------------------------------------------------------------- permissions
 
-    fn permissions(&self, cx: &mut Context<Self>) -> Div {
+    fn permissions(&self, cx: &mut Context<Self>) -> [Div; 2] {
         let theme = *cx.theme();
         let allowed = state::state(cx).read(cx).allowed;
         let microphone = permission(
             Icon::Mic,
             "Microphone",
-            "To hear you",
+            if allowed.microphone == Permission::Denied { "It is turned off" } else { "To hear you" },
             allowed.microphone,
-            match allowed.microphone {
-                Permission::Denied => Some("It is turned off. Switch SpeakUp on in System Settings."),
-                _ => None,
-            },
+            None,
             Button::new("allow-microphone")
                 .label(if allowed.microphone == Permission::Denied { "Open Settings" } else { "Allow" })
                 .on_click(once(|_, _, cx| state::act(Command::AllowMicrophone, cx))),
@@ -348,12 +346,12 @@ impl WelcomePage {
             "To write for you",
             allowed.accessibility,
             match allowed.accessibility {
-                Permission::Granted => None,
+                Permission::Granted => Some("Your words land wherever the cursor is."),
                 Permission::Partial => {
                     Some("Almost. SpeakUp may only use some apps. Click the i next to it and allow the entire Mac and all apps.")
                 }
                 _ if self.asked_typing => {
-                    Some("Under System & App Protection Override press +, add SpeakUp, then choose Override System Protections.")
+                    Some("Under System & App Protection Override, add SpeakUp and choose Override System Protections.")
                 }
                 _ => Some("macOS warns that SpeakUp can control your Mac. It says this about every app that types for you."),
             },
@@ -366,7 +364,7 @@ impl WelcomePage {
                 }))),
             &theme,
         );
-        div().mt(u(8.)).child(microphone).child(typing)
+        [microphone.mt(u(8.)), typing]
     }
 
     fn footer(&self, models: &[Seen], cx: &App) -> impl IntoElement {
@@ -430,10 +428,29 @@ impl Render for WelcomePage {
         let picked = self.picked.or_else(|| models.iter().find(|m| m.state != ModelState::Absent).map(|m| m.info.id));
         self.picked = picked.or_else(|| models.first().map(|m| m.info.id));
         let ready = state.in_use().is_some() && state.allowed.microphone == Permission::Granted;
-        let upper = if ready && !self.choosing { self.try_it(cx) } else { self.picker(&models, cx) };
-
-        let steps = div().flex_none().my_auto().pl(u(PAGE_LEFT)).pr(u(PAGE_RIGHT)).pt(u(28.)).pb(u(8.));
-        div().size_full().flex().child(self.hello(cx)).child(
+        let width = window.viewport_size().width / window.rem_size() * BASE_REM;
+        // With a large zoom the welcome leaves, or the steps would have no room.
+        let (alone, narrow) = (width < 660., width < 760.);
+        let mut steps = if ready && !self.choosing { vec![self.try_it(cx)] } else { self.picker(&models, narrow, cx) };
+        steps.extend(self.permissions(cx));
+        self.keyboard.follow(steps.len(), &self.scroll, window, cx);
+        let last = steps.len() - 1;
+        // Free space goes above the first and below the last, so short content stands in the middle.
+        let steps: Vec<Div> = steps
+            .into_iter()
+            .enumerate()
+            .map(|(ix, step)| {
+                div()
+                    .track_focus(&self.keyboard.handle(ix, cx))
+                    .flex_none()
+                    .pl(u(PAGE_LEFT))
+                    .pr(u(PAGE_RIGHT))
+                    .when(ix == 0, |el| el.mt_auto().pt(u(18.)))
+                    .when(ix == last, |el| el.mb_auto())
+                    .child(step)
+            })
+            .collect();
+        div().size_full().flex().when(!alone, |el| el.child(self.hello(cx))).child(
             div()
                 .flex_1()
                 .min_w_0()
@@ -441,6 +458,8 @@ impl Render for WelcomePage {
                 .bg(theme.bg)
                 .flex()
                 .flex_col()
+                // Clear of the window buttons.
+                .when(alone, |el| el.pt(px(44.)))
                 .child(
                     div()
                         .flex_1()
@@ -455,9 +474,9 @@ impl Render for WelcomePage {
                                 .flex_col()
                                 .overflow_y_scroll()
                                 .track_scroll(&self.scroll)
-                                .child(steps.child(upper).child(self.permissions(cx))),
+                                .children(steps),
                         )
-                        .child(bottom_fade(theme.bg))
+                        .child(bottom_fade(&self.scroll, theme.bg))
                         .child(Scrollbar::new("steps-scrollbar", &self.scroll)),
                 )
                 .child(self.footer(&models, cx)),
@@ -527,7 +546,7 @@ fn permission(
                 .child(div().flex_1().min_w_0().truncate().text_color(theme.text_3).child(why))
                 .child(if has == Permission::Granted { checked("Allowed", theme).into_any_element() } else { allow.into_any_element() }),
         )
-        .children(note.map(|note| div().pl(u(28.)).pb(u(6.)).text_color(theme.text_3).child(note)))
+        .children(note.map(|note| div().pl(u(28.)).pb(u(6.)).min_h(u(46.)).text_color(theme.text_3).child(note)))
 }
 
 /// What was said, with the part that may still change in grey.

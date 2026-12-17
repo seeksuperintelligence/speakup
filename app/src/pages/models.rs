@@ -16,15 +16,13 @@ use gpui::{
     linear_gradient, prelude::*, px, relative,
 };
 use speakup_core::{ModelInfo, ModelState, catalog::Kind};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 pub struct ModelsPage {
     pub scroll: ScrollHandle,
     /// The model whose row asks "really delete?" right now.
     asking: Option<&'static str>,
-    /// One per row, to know which row the keyboard is in.
-    rows: HashMap<&'static str, FocusHandle>,
-    focused: Option<(usize, &'static str)>,
+    keyboard: KeyboardFollow,
     _subs: [Subscription; 1],
 }
 
@@ -109,8 +107,7 @@ impl ModelsPage {
         Self {
             scroll: ScrollHandle::new(),
             asking: None,
-            rows: HashMap::new(),
-            focused: None,
+            keyboard: KeyboardFollow::default(),
             _subs: [cx.observe(&state::state(cx), |_, _, cx| cx.notify())],
         }
     }
@@ -118,24 +115,6 @@ impl ModelsPage {
     fn ask(&mut self, id: Option<&'static str>, cx: &mut Context<Self>) {
         self.asking = id;
         cx.notify();
-    }
-
-    /// Tab can reach a row that is scrolled out of sight, so the list follows the keyboard.
-    fn follow_focus(&mut self, order: &[Option<&'static str>], window: &Window, cx: &App) {
-        let now = order.iter().enumerate().find_map(|(ix, id)| {
-            let id = (*id)?;
-            self.rows.get(id)?.contains_focused(window, cx).then_some((ix, id))
-        });
-        if now.map(|(_, id)| id) != self.focused.map(|(_, id)| id) {
-            let before = std::mem::replace(&mut self.focused, now);
-            if let Some((ix, _)) = now
-                && window.last_input_was_keyboard()
-            {
-                // The next row in the same direction, so that this one is clear of the fade at the edge.
-                let up = before.is_some_and(|(before, _)| before > ix);
-                self.scroll.scroll_to_item(if up { ix.saturating_sub(1) } else { ix + 1 });
-            }
-        }
     }
 
     /// Both groups, each in the order of the catalog.
@@ -182,10 +161,9 @@ impl ModelsPage {
         }
     }
 
-    fn row(&mut self, line: &Line, look: Look, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, line: &Line, focus: FocusHandle, look: Look, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let info = line.info;
-        let focus = self.rows.entry(info.id).or_insert_with(|| cx.focus_handle()).clone();
 
         let title = div().relative().top(u(-1.)).text_size(u(15.)).font_weight(FontWeight::SEMIBOLD).truncate();
         let name = div().child(title.child(info.name)).child(
@@ -255,7 +233,6 @@ impl Render for ModelsPage {
             ("Writes when you stop", "Words appear once you are done."),
         ];
         let mut children = Vec::new();
-        let mut order = Vec::new();
         for (lines, (title, about)) in groups.iter().zip(titles) {
             if lines.is_empty() {
                 continue;
@@ -263,13 +240,12 @@ impl Render for ModelsPage {
             let top = if children.is_empty() { 6. } else { 26. };
             let about = div().text_color(theme.text_3).truncate().child(about);
             children.push(row(group(title, cx).whitespace_nowrap(), about).flex_none().pt(u(top)).pb(u(4.)).into_any_element());
-            order.push(None);
             for line in lines {
-                children.push(self.row(line, look, cx));
-                order.push(Some(line.info.id));
+                let focus = self.keyboard.handle(children.len(), cx);
+                children.push(self.row(line, focus, look, cx));
             }
         }
-        self.follow_focus(&order, window, cx);
+        self.keyboard.follow(children.len(), &self.scroll, window, cx);
 
         let top = header(
             "Models",
@@ -317,7 +293,7 @@ impl Render for ModelsPage {
                             // So that the last row can stand clear of the fade.
                             .child(div().flex_none().h(u(24.))),
                     )
-                    .child(bottom_fade(theme.bg))
+                    .child(bottom_fade(&self.scroll, theme.bg))
                     .child(Scrollbar::new("models-scrollbar", &self.scroll)),
             )
     }
@@ -529,10 +505,42 @@ fn strokes(theme: &Theme) -> Div {
     div().flex().flex_none().items_start().gap(u(2.)).w(u(10.)).h(u(10.)).child(stroke(3., 4.)).child(stroke(0., 10.)).child(stroke(2., 6.))
 }
 
-/// Text that is cut off by the window fades out instead.
-pub fn bottom_fade(color: Hsla) -> Div {
+/// While there is more below, the last line fades out instead of being cut off by the window.
+pub fn bottom_fade(scroll: &ScrollHandle, color: Hsla) -> Div {
+    let more = scroll.max_offset().y + scroll.offset().y > px(2.);
     let gradient = linear_gradient(180., linear_color_stop(color.opacity(0.), 0.), linear_color_stop(color, 1.));
-    div().absolute().left_0().right_0().bottom_0().h(u(28.)).bg(gradient)
+    div().absolute().left_0().right_0().bottom_0().h(u(28.)).when(more, |el| el.bg(gradient))
+}
+
+/// Tab can reach something that is scrolled out of sight. This makes the page follow the keyboard.
+/// Every child of the scrolling element gets one handle, by its place.
+#[derive(Default)]
+pub struct KeyboardFollow {
+    handles: Vec<FocusHandle>,
+    focused: Option<usize>,
+}
+
+impl KeyboardFollow {
+    /// Give this to `track_focus` of the child at `ix`.
+    pub fn handle(&mut self, ix: usize, cx: &App) -> FocusHandle {
+        while self.handles.len() <= ix {
+            self.handles.push(cx.focus_handle());
+        }
+        self.handles[ix].clone()
+    }
+
+    pub fn follow(&mut self, count: usize, scroll: &ScrollHandle, window: &Window, cx: &App) {
+        let now = self.handles.iter().take(count).position(|handle| handle.contains_focused(window, cx));
+        let before = std::mem::replace(&mut self.focused, now);
+        if let Some(ix) = now
+            && now != before
+            && window.last_input_was_keyboard()
+        {
+            // The next one in the same direction, so that this one is clear of the fade at the edge.
+            let up = before.is_some_and(|before| before > ix);
+            scroll.scroll_to_item(if up { ix.saturating_sub(1) } else { ix + 1 });
+        }
+    }
 }
 
 /// Digits of equal width, so that numbers do not shake while they change.

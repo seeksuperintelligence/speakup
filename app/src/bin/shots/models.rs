@@ -71,6 +71,24 @@ pub fn draw(studio: &mut Studio) {
         let small = studio.window(theme, (720., 480.));
         studio.set(a_dozen);
         studio.shot(small.into(), &format!("{look}-models-small"));
+        // Deleting the one in use, with the keyboard only.
+        studio.keys(small.into(), &["tab"; 7]);
+        studio.keys(small.into(), &["enter"]);
+        studio.shot(small.into(), &format!("{look}-models-delete"));
+        studio.keys(small.into(), &["tab"; 14]);
+        studio.shot(small.into(), &format!("{look}-models-tabbed"));
+
+        // The largest text in the smallest window.
+        for zoom in [1.3, 1.6] {
+            small.update(&mut studio.cx, |_, window, cx| {
+                window.set_rem_size(px(16. * zoom));
+                cx.notify();
+            }).ok();
+            studio.set(a_dozen);
+            studio.shot(small.into(), &format!("{look}-models-zoom-{zoom}"));
+            studio.set(|state| state.settings.welcomed = false);
+            studio.shot(small.into(), &format!("{look}-models-zoom-{zoom}-welcome"));
+        }
     }
 }
 
@@ -118,6 +136,10 @@ fn welcome(studio: &mut Studio) {
                 state.allowed.accessibility = Permission::Granted;
             });
             studio.shot(window, &format!("{look}-{name}-5-done"));
+            // With the keyboard only: the last of the list, then down to the permissions.
+            studio.set(first);
+            studio.keys(window, &["tab", "tab", "tab", "tab", "tab", "tab", "enter", "tab", "tab", "tab", "enter"]);
+            studio.shot(window, &format!("{look}-{name}-6-keyboard"));
         }
     }
 }
