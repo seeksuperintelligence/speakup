@@ -16,7 +16,14 @@ on your Mac.
 
 ## Get it
 
-You need a Mac with macOS 14 and [Rust](https://rustup.rs).
+**[Download SpeakUp for Mac](https://github.com/seeksuperintelligence/speakup/releases/latest/download/SpeakUp.zip)**
+(Apple silicon, macOS 14 or newer)
+
+Unzip it and drag it into Applications. I'm not paying Apple $99 a year
+either, so macOS will refuse to open it the first time. Go to System Settings →
+Privacy & Security and click **Open Anyway**. Only once.
+
+Or build it yourself with [Rust](https://rustup.rs):
 
 ```sh
 scripts/bundle.sh && scripts/install.sh
